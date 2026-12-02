@@ -79,7 +79,8 @@ app.use(
 app.use(express.json({ limit: '15mb' }))
 app.use(express.urlencoded({ extended: true, limit: '15mb' }))
 app.use(cookieParser())
-app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')))
+const uploadsRoot = process.env.VERCEL ? '/tmp' : process.cwd()
+app.use('/uploads', express.static(path.resolve(uploadsRoot, 'uploads')))
 app.use(requestLogger)
 
 app.get('/api/v1/health', (_req, res) => {

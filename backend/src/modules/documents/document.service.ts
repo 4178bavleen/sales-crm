@@ -20,12 +20,17 @@ export class DocumentError extends Error {
   }
 }
 
-const baseBackendDir = process.cwd().endsWith('backend') ? process.cwd() : path.resolve(process.cwd(), 'backend')
+const baseBackendDir = process.env.VERCEL
+  ? '/tmp'
+  : process.cwd().endsWith('backend')
+    ? process.cwd()
+    : path.resolve(process.cwd(), 'backend')
 export const UPLOAD_DIR = path.resolve(baseBackendDir, 'uploads', 'documents')
 
-// Ensure uploads directory exists
-if (!fs.existsSync(UPLOAD_DIR)) {
-  fs.mkdirSync(UPLOAD_DIR, { recursive: true })
+function ensureUploadDir() {
+  if (!fs.existsSync(UPLOAD_DIR)) {
+    fs.mkdirSync(UPLOAD_DIR, { recursive: true })
+  }
 }
 
 /**
@@ -121,6 +126,7 @@ export async function createDocument(
   const targetPath = path.join(UPLOAD_DIR, storageFileName)
 
   // Write file from buffer to disk
+  ensureUploadDir()
   fs.writeFileSync(targetPath, file.buffer)
 
   const document = await prisma.$transaction(async (tx) => {
@@ -271,6 +277,7 @@ export async function addDocumentVersion(
   const storageFileName = `${Date.now()}-${crypto.randomUUID()}.${fileExt}`
   const targetPath = path.join(UPLOAD_DIR, storageFileName)
 
+  ensureUploadDir()
   fs.writeFileSync(targetPath, file.buffer)
 
   await prisma.$transaction(async (tx) => {

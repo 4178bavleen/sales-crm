@@ -43,7 +43,8 @@ function handleError(error: unknown, res: Response, next: NextFunction) {
 }
 
 function saveFile(dir: string, userId: number, file: Express.Multer.File) {
-  const base = path.join(process.cwd(), 'uploads', dir)
+  const baseRoot = process.env.VERCEL ? '/tmp' : process.cwd()
+  const base = path.join(baseRoot, 'uploads', dir)
   fs.mkdirSync(base, { recursive: true })
   const ext = path.extname(file.originalname || '').toLowerCase() || '.bin'
   const name = `${dir}-${userId}-${Date.now()}${ext}`

@@ -3,19 +3,24 @@ import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
 
-const baseBackendDir = process.cwd().endsWith('backend')
-  ? process.cwd()
-  : path.resolve(process.cwd(), 'backend')
+const baseBackendDir = process.env.VERCEL
+  ? '/tmp'
+  : process.cwd().endsWith('backend')
+    ? process.cwd()
+    : path.resolve(process.cwd(), 'backend')
 
 export const LEAVE_UPLOAD_DIR = path.resolve(baseBackendDir, 'uploads', 'leaves')
 
-if (!fs.existsSync(LEAVE_UPLOAD_DIR)) {
-  fs.mkdirSync(LEAVE_UPLOAD_DIR, { recursive: true })
-}
-
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {
-    cb(null, LEAVE_UPLOAD_DIR)
+    try {
+      if (!fs.existsSync(LEAVE_UPLOAD_DIR)) {
+        fs.mkdirSync(LEAVE_UPLOAD_DIR, { recursive: true })
+      }
+      cb(null, LEAVE_UPLOAD_DIR)
+    } catch (err) {
+      cb(err as Error, LEAVE_UPLOAD_DIR)
+    }
   },
   filename: (_req, file, cb) => {
     const ext = path.extname(file.originalname) || '.bin'
