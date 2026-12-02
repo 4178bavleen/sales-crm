@@ -25,7 +25,6 @@ export type AttendanceViewer = {
 }
 
 export type AttendanceSummary = Record<AttendanceStatus, number> & { total: number }
-
 const attendanceSelect = {
   id: true,
   userId: true,

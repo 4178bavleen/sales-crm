@@ -17,8 +17,19 @@ if (!API_URL) {
   );
 }
 
-/** Strip any trailing slash so joining never produces a double slash. */
-const BASE = API_URL.replace(/\/+$/, "");
+/** Strip any trailing slash and append `/api/v1` if a bare origin URL was configured. */
+const RAW_BASE = API_URL.replace(/\/+$/, "");
+const BASE = (() => {
+  try {
+    const parsed = new URL(RAW_BASE);
+    if (parsed.pathname === "/" || parsed.pathname === "") {
+      return `${RAW_BASE}/api/v1`;
+    }
+  } catch {
+    // Keep relative or custom URL as-is
+  }
+  return RAW_BASE;
+})();
 
 /**
  * Endpoints, grouped by module.

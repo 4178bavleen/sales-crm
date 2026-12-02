@@ -21,6 +21,8 @@ import Employees from "./pages/users/Users";
 import EmployeeDetails from "./pages/users/EmployeeDetails";
 import Attendance from "./pages/attendance/Attendance";
 import Leaves from "./pages/leaves/Leaves";
+import OfferLetters from "./pages/offer-letters/OfferLetters";
+import GenerateOfferLetter from "./pages/offer-letters/GenerateOfferLetter";
 import RolesAndPermissions from "./pages/permissions/RolesAndPermissions";
 import Notifications from "./pages/notifications/Notifications";
 import AuditLogs from "./pages/audit-logs/AuditLogs";
@@ -85,6 +87,11 @@ function AppShell() {
             <Route path="/leaves" element={<Leaves />} />
             <Route path="/leave-management" element={<Leaves />} />
             <Route path="/my-leaves" element={<Leaves />} />
+            <Route path="/offer-letters" element={<OfferLetters />} />
+            <Route path="/offer-letter" element={<OfferLetters />} />
+            <Route path="/hrms/offer-letters" element={<OfferLetters />} />
+            <Route path="/offer-letters/new" element={<GenerateOfferLetter />} />
+            <Route path="/offer-letters/:id/edit" element={<GenerateOfferLetter />} />
             <Route path="/permissions" element={<RolesAndPermissions />} />
             <Route path="/roles-permissions" element={<RolesAndPermissions />} />
             <Route path="/settings" element={<Settings />} />

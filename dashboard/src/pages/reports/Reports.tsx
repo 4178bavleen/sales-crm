@@ -10,6 +10,8 @@ import {
   CheckCircle2,
   Filter,
   Sparkles,
+  Clock,
+  XCircle,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -575,33 +577,36 @@ export default function Reports() {
           {/* TAB 3: PIPELINE & DEALS */}
           {activeTab === "deals" && dealsData && (
             <div className="space-y-6">
-              {/* Deals Summary Row */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-                  <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Total Deals</span>
-                  <p className="mt-2 text-2xl font-bold text-slate-900">{formatNumber(dealsData.totalDeals)}</p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {dealsData.openDeals} Open | {dealsData.wonDeals} Won | {dealsData.lostDeals} Lost
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-                  <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Won Revenue</span>
-                  <p className="mt-2 text-2xl font-bold text-emerald-600">{formatCurrency(dealsData.wonRevenue)}</p>
-                  <p className="mt-1 text-xs text-slate-500">From {dealsData.wonDeals} won deals</p>
-                </div>
-
-                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-                  <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Lost Value</span>
-                  <p className="mt-2 text-2xl font-bold text-rose-500">{formatCurrency(dealsData.lostValue)}</p>
-                  <p className="mt-1 text-xs text-slate-500">From {dealsData.lostDeals} lost opportunities</p>
-                </div>
-
-                <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
-                  <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Average Sales Cycle</span>
-                  <p className="mt-2 text-2xl font-bold text-slate-900">{dealsData.averageSalesCycleDays} Days</p>
-                  <p className="mt-1 text-xs text-slate-500">Time from deal creation to win</p>
-                </div>
+              {/* Deals Summary Row (Global StatCard) */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <StatCard
+                  label="Total Deals"
+                  value={formatNumber(dealsData.totalDeals)}
+                  subtext={`${dealsData.openDeals} Open • ${dealsData.wonDeals} Won • ${dealsData.lostDeals} Lost`}
+                  icon={BarChart3}
+                  color="blue"
+                />
+                <StatCard
+                  label="Won Revenue"
+                  value={formatCurrency(dealsData.wonRevenue)}
+                  subtext={`From ${dealsData.wonDeals} won deals`}
+                  icon={IndianRupee}
+                  color="emerald"
+                />
+                <StatCard
+                  label="Lost Value"
+                  value={formatCurrency(dealsData.lostValue)}
+                  subtext={`From ${dealsData.lostDeals} lost opportunities`}
+                  icon={XCircle}
+                  color="rose"
+                />
+                <StatCard
+                  label="Average Sales Cycle"
+                  value={`${dealsData.averageSalesCycleDays} Days`}
+                  subtext="Time from deal creation to win"
+                  icon={Clock}
+                  color="amber"
+                />
               </div>
 
               {/* Stage Table & Deal Size Distribution */}

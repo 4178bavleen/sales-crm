@@ -25,6 +25,7 @@ import {
   getNotificationMetadata,
 } from "../../lib/notifications";
 import type { NotificationItem } from "../../types/notification";
+import StatCard from "../../components/ui/StatCard";
 
 export default function Notifications() {
   const navigate = useNavigate();
@@ -226,40 +227,44 @@ export default function Notifications() {
         </div>
       </div>
 
-      {/* KPI Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Total Alerts</span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-              <Bell size={16} />
-            </div>
-          </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">{totalCount}</p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Unread</span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-50 text-rose-600">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
-              </span>
-            </div>
-          </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">{unreadCount}</p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Task Notifications</span>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
-              <CheckSquare size={16} />
-            </div>
-          </div>
-          <p className="mt-2 text-2xl font-bold text-slate-900">{taskCount}</p>
-        </div>
+      {/* KPI Stats Cards (Global StatCard) */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <StatCard
+          label="Total Alerts"
+          value={totalCount}
+          subtext="All activity notifications"
+          icon={Bell}
+          color="blue"
+          isActive={categoryFilter === "all"}
+          onClick={() => {
+            setCategoryFilter("all");
+            setPage(1);
+          }}
+        />
+        <StatCard
+          label="Unread Alerts"
+          value={unreadCount}
+          subtext={unreadCount > 0 ? "Needs attention" : "All caught up"}
+          icon={Inbox}
+          color="rose"
+          isActive={categoryFilter === "unread"}
+          onClick={() => {
+            setCategoryFilter("unread");
+            setPage(1);
+          }}
+        />
+        <StatCard
+          label="Task Notifications"
+          value={taskCount}
+          subtext="Task reminders & updates"
+          icon={CheckSquare}
+          color="indigo"
+          isActive={categoryFilter === "task"}
+          onClick={() => {
+            setCategoryFilter("task");
+            setPage(1);
+          }}
+        />
       </div>
 
       {/* Filter toolbar */}

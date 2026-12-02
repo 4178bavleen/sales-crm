@@ -50,8 +50,9 @@ app.use(
       // Allow requests with no origin (mobile apps, curl, etc.)
       if (!origin) return callback(null, true)
 
-      // Allow configured FRONTEND_URL
-      if (origin === env.FRONTEND_URL) return callback(null, true)
+      // Allow configured FRONTEND_URL (normalize trailing slash)
+      const normalizedFrontendUrl = env.FRONTEND_URL.replace(/\/+$/, '')
+      if (origin.replace(/\/+$/, '') === normalizedFrontendUrl) return callback(null, true)
 
       // Allow any localhost/127.0.0.1 port in development (e.g. 5173, 5174, 3000)
       if (/^http:\/\/localhost(:\d+)?$/.test(origin) || /^http:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)) {

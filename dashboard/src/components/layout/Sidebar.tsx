@@ -9,6 +9,8 @@ import {
   CalendarDays,
   CalendarCheck2,
   CalendarOff,
+  ScrollText,
+  FilePlus2,
   PhoneCall,
   Calendar,
   GitFork,
@@ -124,6 +126,17 @@ const navSections: NavSection[] = [
         path: "/leaves",
         icon: CalendarOff,
         aliases: ["/leave-management", "/leaves-management", "/my-leaves"],
+      },
+      {
+        name: "All Offer Letters",
+        path: "/offer-letters",
+        icon: ScrollText,
+        aliases: ["/offer-letter", "/hrms/offer-letters"],
+      },
+      {
+        name: "Generate Offer Letter",
+        path: "/offer-letters/new",
+        icon: FilePlus2,
       },
     ],
   },
@@ -299,7 +312,7 @@ export default function Sidebar() {
                       <NavLink
                         key={path}
                         to={path}
-                        end={path === "/"}
+                        end={path === "/" || path === "/offer-letters"}
                         className={({ isActive }) => {
                           const active = isActive || isAliasActive;
                           return `group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[13px] font-medium transition-all ${

@@ -37,6 +37,7 @@ import {
   type LeaveStatus,
 } from "../../types/leave";
 import ApplyLeaveModal from "./ApplyLeaveModal";
+import StatCard from "../../components/ui/StatCard";
 
 export default function Leaves() {
   const session = getSession();
@@ -269,115 +270,41 @@ export default function Leaves() {
         </div>
       )}
 
-      {/* Summary Cards: Annual Allowances & Balances */}
+      {/* Summary Cards: Annual Allowances & Balances (Global StatCard) */}
       {stats && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Casual Leave */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center justify-between text-xs text-slate-500 mb-2">
-              <span className="font-semibold text-slate-700">Casual Leave</span>
-              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700 border border-blue-100">
-                CL
-              </span>
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-slate-900">
-                {stats.remainingBalance.CASUAL}
-              </span>
-              <span className="text-xs text-slate-400">
-                / {stats.annualQuota.CASUAL} days left
-              </span>
-            </div>
-            <div className="mt-3 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-              <div
-                className="h-full bg-blue-600 rounded-full transition-all"
-                style={{
-                  width: `${Math.min(
-                    100,
-                    (stats.remainingBalance.CASUAL / stats.annualQuota.CASUAL) * 100
-                  )}%`,
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Sick Leave */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center justify-between text-xs text-slate-500 mb-2">
-              <span className="font-semibold text-slate-700">Sick Leave</span>
-              <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 border border-rose-100">
-                SL
-              </span>
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-slate-900">
-                {stats.remainingBalance.SICK}
-              </span>
-              <span className="text-xs text-slate-400">
-                / {stats.annualQuota.SICK} days left
-              </span>
-            </div>
-            <div className="mt-3 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-              <div
-                className="h-full bg-rose-500 rounded-full transition-all"
-                style={{
-                  width: `${Math.min(
-                    100,
-                    (stats.remainingBalance.SICK / stats.annualQuota.SICK) * 100
-                  )}%`,
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Earned Leave */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center justify-between text-xs text-slate-500 mb-2">
-              <span className="font-semibold text-slate-700">Earned / Privilege</span>
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-100">
-                EL
-              </span>
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-slate-900">
-                {stats.remainingBalance.EARNED}
-              </span>
-              <span className="text-xs text-slate-400">
-                / {stats.annualQuota.EARNED} days left
-              </span>
-            </div>
-            <div className="mt-3 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-              <div
-                className="h-full bg-emerald-600 rounded-full transition-all"
-                style={{
-                  width: `${Math.min(
-                    100,
-                    (stats.remainingBalance.EARNED / stats.annualQuota.EARNED) * 100
-                  )}%`,
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Pending Applications */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center justify-between text-xs text-slate-500 mb-2">
-              <span className="font-semibold text-slate-700">Pending Requests</span>
-              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 border border-amber-100">
-                Pending
-              </span>
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-amber-600">
-                {canManageLeaves ? pendingApprovalsCount || stats.pendingRequests : stats.pendingRequests}
-              </span>
-              <span className="text-xs text-slate-400">awaiting approval</span>
-            </div>
-            <p className="mt-2.5 text-[11px] text-slate-500 flex items-center gap-1">
-              <Clock className="h-3 w-3 text-amber-500" />
-              <span>{stats.totalApprovedDays} approved day(s) this year</span>
-            </p>
-          </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard
+            label="Casual Leave (CL)"
+            value={stats.remainingBalance.CASUAL}
+            subtext={`of ${stats.annualQuota.CASUAL} days left`}
+            icon={CalendarCheck2}
+            color="blue"
+          />
+          <StatCard
+            label="Sick Leave (SL)"
+            value={stats.remainingBalance.SICK}
+            subtext={`of ${stats.annualQuota.SICK} days left`}
+            icon={AlertCircle}
+            color="rose"
+          />
+          <StatCard
+            label="Earned / Privilege (EL)"
+            value={stats.remainingBalance.EARNED}
+            subtext={`of ${stats.annualQuota.EARNED} days left`}
+            icon={CheckCircle2}
+            color="emerald"
+          />
+          <StatCard
+            label="Pending Requests"
+            value={
+              canManageLeaves
+                ? pendingApprovalsCount || stats.pendingRequests
+                : stats.pendingRequests
+            }
+            subtext={`${stats.totalApprovedDays} approved day(s) this year`}
+            icon={Clock}
+            color="amber"
+          />
         </div>
       )}
 
@@ -762,8 +689,12 @@ export default function Leaves() {
 
       {/* Reject Remarks Modal */}
       {rejectModalState && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="relative w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 p-6 space-y-4 animate-in fade-in zoom-in-95">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-6 dialog-overlay-in"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="relative flex w-full max-w-md max-h-[calc(100vh-2rem)] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl border border-slate-200 p-6 space-y-4 dialog-enter">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <ShieldAlert className="h-5 w-5 text-rose-600" />
