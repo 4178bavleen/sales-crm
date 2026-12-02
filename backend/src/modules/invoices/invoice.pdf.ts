@@ -1,6 +1,22 @@
-import PDFDocument from 'pdfkit'
+import type PDFDocumentType from 'pdfkit'
 import fs from 'fs'
 import path from 'path'
+
+// Use native dynamic import() so pdfkit resolves its ESM entry (./js/pdfkit.node.mjs)
+// and fontkit (ESM) cleanly on both Node 20 and Node 22+ without ERR_REQUIRE_ESM.
+const dynamicImport = new Function('specifier', 'return import(specifier)') as (
+  specifier: string,
+) => Promise<{ default?: typeof PDFDocumentType }>
+
+async function loadPdfDocumentClass(): Promise<typeof PDFDocumentType> {
+  // Keep a static require reference so bundlers (e.g. Vercel NFT) trace pdfkit & fontkit dependencies,
+  // while executing native ESM import() at runtime so Node 20 does not fail with ERR_REQUIRE_ESM.
+  if (process.env.FORCE_PDFKIT_REQUIRE === '1') {
+    require('pdfkit')
+  }
+  const mod = await dynamicImport('pdfkit')
+  return mod.default ?? (mod as unknown as typeof PDFDocumentType)
+}
 
 function resolveAssetBuffer(filename: string): Buffer | null {
   const candidates = [
@@ -296,6 +312,7 @@ function getPdfCurrency(currency?: string): { code: string; label: string; local
 }
 
 export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Buffer> {
+  const PDFDocument = await loadPdfDocumentClass()
   const logoBuffer = await resolveLogoBuffer(data.settings.companyLogo)
   const msmeBadgeBuffer = resolveAssetBuffer('msme-iso-badge.png')
   const authSignatoryBuffer = resolveAssetBuffer('auth-signatory.png')

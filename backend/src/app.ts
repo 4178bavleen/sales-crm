@@ -83,6 +83,14 @@ const uploadsRoot = process.env.VERCEL ? '/tmp' : process.cwd()
 app.use('/uploads', express.static(path.resolve(uploadsRoot, 'uploads')))
 app.use(requestLogger)
 
+app.get('/', (_req, res) => {
+  res.status(200).json({
+    success: true,
+    message: 'Sales CRM API is running',
+    health: '/api/v1/health',
+  })
+})
+
 app.get('/api/v1/health', (_req, res) => {
   res.status(200).json({
     success: true,
