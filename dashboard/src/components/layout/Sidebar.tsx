@@ -11,6 +11,7 @@ import {
   CalendarOff,
   ScrollText,
   FilePlus2,
+  Banknote,
   PhoneCall,
   Calendar,
   GitFork,
@@ -136,16 +137,43 @@ const navSections: NavSection[] = [
         aliases: ["/leave-management", "/leaves-management", "/my-leaves"],
         permission: "leave.view",
       },
+    ],
+  },
+  {
+    key: "offer-letters",
+    title: " OFFER LETTERS",
+    items: [
       {
         name: "All Offer Letters",
         path: "/offer-letters",
         icon: ScrollText,
         aliases: ["/offer-letter", "/hrms/offer-letters"],
+        permission: "offer_letters.view",
       },
       {
         name: "Generate Offer Letter",
         path: "/offer-letters/new",
         icon: FilePlus2,
+        permission: "offer_letters.create",
+      },
+    ],
+  },
+  {
+    key: "salary-slips",
+    title: "MANAGE SALARY SLIPS",
+    items: [
+      {
+        name: "All Salary Slips",
+        path: "/salary-slips",
+        icon: Banknote,
+        aliases: ["/salary-slip", "/hrms/salary-slips"],
+        permission: "salary_slips.view",
+      },
+      {
+        name: "Add Salary Slip",
+        path: "/salary-slips/new",
+        icon: FilePlus2,
+        permission: "salary_slips.create",
       },
     ],
   },
@@ -319,7 +347,7 @@ export default function Sidebar() {
                       <NavLink
                         key={path}
                         to={path}
-                        end={path === "/" || path === "/offer-letters"}
+                        end={path === "/" || path === "/offer-letters" || path === "/salary-slips"}
                         className={({ isActive }) => {
                           const active = isActive || isAliasActive;
                           return `group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[13px] font-medium transition-all ${

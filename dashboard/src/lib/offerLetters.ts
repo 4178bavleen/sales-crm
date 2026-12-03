@@ -1,19 +1,17 @@
 import { request } from "./api";
 import { getSession } from "./auth";
 import { ENDPOINTS } from "./endpoints";
-import { fetchUsers, roleLabel, roleNames } from "./users";
-import { fetchAttendanceOptions } from "./attendance";
-import { fetchRoles } from "./permissions";
+import { roleLabel, roleNames } from "./users";
 import type {
   EmployeeOption,
   EmploymentWorkType,
   OfferLetterCategory,
   OfferLetterClause,
   OfferLetterData,
+  OfferLetterOptionsResponse,
+  OfferLetterStats,
   OfferLetterStatus,
 } from "../types/offerLetter";
-
-const STORAGE_KEY = "vis_hrms_offer_letters_prototype_v3";
 
 export const OFFER_TYPE_CONFIG: Record<
   OfferLetterCategory,
@@ -64,6 +62,16 @@ export const OFFER_STATUS_CONFIG: Record<
     label: "Declined",
     badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
     dotClass: "bg-rose-500",
+  },
+  REVOKED: {
+    label: "Revoked",
+    badgeClass: "bg-orange-50 text-orange-700 border-orange-200",
+    dotClass: "bg-orange-500",
+  },
+  EXPIRED: {
+    label: "Expired",
+    badgeClass: "bg-zinc-100 text-zinc-600 border-zinc-200",
+    dotClass: "bg-zinc-400",
   },
 };
 
@@ -367,8 +375,10 @@ export function nextOfferReferenceNumber(
     SALARY_REVISION: "REV",
   };
   const typePrefix = typePrefixMap[letterType] || "EMP";
+  const prefix = `VIS/${typePrefix}/${year}/`;
   let maxSeq = 0;
   for (const item of existing) {
+    if (!item.referenceNumber.startsWith(prefix)) continue;
     const match = item.referenceNumber.match(/(\d+)\s*$/);
     if (match) {
       const n = Number.parseInt(match[1], 10);
@@ -376,13 +386,14 @@ export function nextOfferReferenceNumber(
     }
   }
   const nextSeq = String(maxSeq + 1).padStart(3, "0");
-  return `VIS/${typePrefix}/${year}/${nextSeq}`;
+  return `${prefix}${nextSeq}`;
 }
 
 export function createDefaultOfferLetter(
   existing: OfferLetterData[] = [],
   signatoryName = "Auth. Signatory",
   letterType: OfferLetterCategory = "EMPLOYEE",
+  suggestedReferenceNumber?: string,
 ): OfferLetterData {
   const isIntern = letterType === "INTERN";
   const isPromotion = letterType === "PROMOTION";
@@ -405,11 +416,13 @@ export function createDefaultOfferLetter(
         : "Please confirm your acceptance of this appointment and the above terms by signing a copy of this letter and returning it to us.";
 
   return {
-    id: createUid("ol"),
+    id: "",
     letterType,
-    referenceNumber: nextOfferReferenceNumber(existing, letterType),
+    referenceNumber:
+      suggestedReferenceNumber || nextOfferReferenceNumber(existing, letterType),
     duration: isIntern ? "3 Months" : "Permanent",
     issueDate: todayIsoDate(),
+    validUntil: null,
     status: "DRAFT",
 
     companyName: "Vibrantick Infotech Solutions",
@@ -423,11 +436,14 @@ export function createDefaultOfferLetter(
     companyLogo: "/logo/vis-logo.png",
     showIsoBadge: true,
 
+    employeeId: null,
     linkedEmployeeId: null,
     candidateName: "",
     candidateEmail: "",
     candidatePhone: "",
 
+    departmentId: null,
+    designationId: null,
     designation: "",
     employmentType: "ON_SITE",
     reportingManagerId: null,
@@ -469,8 +485,14 @@ export function createSampleOfferLetter(
   existing: OfferLetterData[] = [],
   signatoryName = "Auth. Signatory",
   letterType: OfferLetterCategory = "EMPLOYEE",
+  suggestedReferenceNumber?: string,
 ): OfferLetterData {
-  const base = createDefaultOfferLetter(existing, signatoryName, letterType);
+  const base = createDefaultOfferLetter(
+    existing,
+    signatoryName,
+    letterType,
+    suggestedReferenceNumber,
+  );
   if (letterType === "INTERN") {
     return {
       ...base,
@@ -551,167 +573,210 @@ export function interpolateOfferText(template: string, letter: OfferLetterData):
     .replaceAll("{{incentiveSuffix}}", incentiveSuffix);
 }
 
-export function loadSavedOfferLetters(): OfferLetterData[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as OfferLetterData[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function getOfferLetterById(id: string): OfferLetterData | undefined {
-  return loadSavedOfferLetters().find((item) => item.id === id);
-}
-
-export function persistOfferLetters(list: OfferLetterData[]): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-  } catch {
-    // ignore storage quota failures in prototype mode
-  }
-}
-
-export function saveOfferLetterRecord(letter: OfferLetterData): OfferLetterData[] {
-  const list = loadSavedOfferLetters();
-  const now = new Date().toISOString();
-  const updatedRecord: OfferLetterData = { ...letter, updatedAt: now };
-  const idx = list.findIndex((item) => item.id === letter.id);
-  const next =
-    idx >= 0
-      ? list.map((item, i) => (i === idx ? updatedRecord : item))
-      : [updatedRecord, ...list];
-  persistOfferLetters(next);
-  return next;
-}
-
-export function deleteOfferLetterRecord(id: string): OfferLetterData[] {
-  const list = loadSavedOfferLetters().filter((item) => item.id !== id);
-  persistOfferLetters(list);
-  return list;
-}
-
-/**
- * Fetch all active employees from CRM for Reporting Manager & Candidate selectors.
- */
-export async function fetchAllEmployeesForOfferLetter(
-  isAdmin: boolean,
-): Promise<EmployeeOption[]> {
+function getAuthToken(): string {
   const token = getSession()?.token;
-  if (!token) return [];
-
-  if (isAdmin) {
-    try {
-      const res = await fetchUsers({ page: 1, limit: 200 });
-      const active = res.users
-        .filter((u) => u.isActive)
-        .map((u) => ({
-          id: u.id,
-          name: u.name,
-          email: u.email,
-          phone: u.phone,
-          roleName: u.role?.name,
-          joiningDate: u.joiningDate,
-        }));
-      if (active.length > 0) return active;
-    } catch {
-      // fall through
-    }
+  if (!token) {
+    throw new Error("Your session has expired. Please sign in again.");
   }
-
-  try {
-    const att = await fetchAttendanceOptions();
-    if (att.employees.length > 1) {
-      return att.employees.map((e) => ({
-        id: e.id,
-        name: e.name,
-        email: e.email,
-        roleName: e.role?.name,
-      }));
-    }
-  } catch {
-    // fall through
-  }
-
-  try {
-    const tasksOpts = await request<{
-      users?: Array<{ id: number; name: string; email: string }>;
-    }>(ENDPOINTS.tasks.options, { token });
-    if (tasksOpts.users && tasksOpts.users.length > 0) {
-      return tasksOpts.users.map((u) => ({
-        id: u.id,
-        name: u.name,
-        email: u.email,
-      }));
-    }
-  } catch {
-    // fall through
-  }
-
-  try {
-    const leadOpts = await request<{
-      owners?: Array<{ id: number; name: string; email: string }>;
-    }>(ENDPOINTS.leads.options, { token });
-    if (leadOpts.owners && leadOpts.owners.length > 0) {
-      return leadOpts.owners.map((u) => ({
-        id: u.id,
-        name: u.name,
-        email: u.email,
-      }));
-    }
-  } catch {
-    // ignore
-  }
-
-  try {
-    const att = await fetchAttendanceOptions();
-    return att.employees.map((e) => ({
-      id: e.id,
-      name: e.name,
-      email: e.email,
-      roleName: e.role?.name,
-    }));
-  } catch {
-    return [];
-  }
+  return token;
 }
 
-/**
- * Fetch designation options from system Roles (`/permissions/roles`),
- * falling back to standard CRM roles if `permissions.view` is restricted.
- */
-export async function fetchDesignationRoles(
+function toApiPayload(letter: OfferLetterData) {
+  return {
+    letterType: letter.letterType,
+    referenceNumber: letter.referenceNumber.trim() || undefined,
+    status: letter.status,
+    issueDate: letter.issueDate,
+    joiningDate: letter.joiningDate,
+    validUntil: letter.validUntil || null,
+    duration: letter.duration.trim(),
+
+    employeeId: letter.linkedEmployeeId ?? letter.employeeId ?? null,
+    candidateName: letter.candidateName.trim(),
+    candidateEmail: letter.candidateEmail.trim() || null,
+    candidatePhone: letter.candidatePhone.trim() || null,
+
+    departmentId: letter.departmentId ?? null,
+    designationId: letter.designationId ?? null,
+    designation: letter.designation.trim(),
+    employmentType: letter.employmentType,
+    reportingManagerId: letter.reportingManagerId ?? null,
+    reportingManager: letter.reportingManager.trim(),
+    workingHours: letter.workingHours.trim() || "10:00 AM to 6:30 PM, Monday to Friday",
+
+    currency: letter.currency || "INR",
+    salaryPeriod: letter.salaryPeriod,
+    salaryAmount: Number(letter.salaryAmount) || 0,
+    incentiveNote: letter.incentiveNote.trim() || null,
+
+    companyName: letter.companyName.trim() || "Vibrantick Infotech Solutions",
+    companyAddressLine1: letter.companyAddressLine1.trim() || null,
+    companyAddressLine2: letter.companyAddressLine2.trim() || null,
+    companyEmail: letter.companyEmail.trim() || null,
+    companyPhone1: letter.companyPhone1.trim() || null,
+    companyPhone2: letter.companyPhone2.trim() || null,
+    companyWebsite: letter.companyWebsite.trim() || null,
+    registrationNumber: letter.registrationNumber.trim() || null,
+    companyLogo: letter.companyLogo.trim() || "/logo/vis-logo.png",
+    showIsoBadge: Boolean(letter.showIsoBadge),
+
+    introParagraph: letter.introParagraph || null,
+    employeeSubIntro: letter.employeeSubIntro || null,
+    termsHeading: letter.termsHeading || null,
+    stipendSectionTitle: letter.stipendSectionTitle || null,
+    stipendClauses: letter.stipendClauses ?? [],
+    acceptanceNote: letter.acceptanceNote || null,
+    closingSalutation: letter.closingSalutation || null,
+    closingDepartment: letter.closingDepartment || null,
+
+    signatoryName: letter.signatoryName.trim() || "Auth. Signatory",
+    signatoryDesignation: letter.signatoryDesignation.trim() || "Auth. Signatory",
+    signatureDataUrl: letter.signatureDataUrl || null,
+
+    clauses: (letter.clauses ?? []).map((c, idx) => ({
+      sortOrder: idx,
+      title: c.title ?? "",
+      content: c.content ?? "",
+      bullets: c.bullets ?? null,
+      enabled: Boolean(c.enabled),
+    })),
+  };
+}
+
+export async function fetchOfferLetters(params?: {
+  search?: string;
+  letterType?: string;
+  status?: string;
+  employeeId?: number;
+  page?: number;
+  limit?: number;
+}): Promise<{
+  data: OfferLetterData[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+}> {
+  const token = getAuthToken();
+  const qs = new URLSearchParams();
+  if (params?.search) qs.set("search", params.search);
+  if (params?.letterType && params.letterType !== "ALL") qs.set("letterType", params.letterType);
+  if (params?.status && params.status !== "ALL") qs.set("status", params.status);
+  if (params?.employeeId) qs.set("employeeId", String(params.employeeId));
+  if (params?.page) qs.set("page", String(params.page));
+  if (params?.limit) qs.set("limit", String(params.limit));
+
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  const res = await request<
+    | OfferLetterData[]
+    | {
+        data?: OfferLetterData[];
+        pagination?: { page: number; limit: number; total: number; totalPages: number };
+      }
+  >(`${ENDPOINTS.offerLetters.list}${suffix}`, { token });
+
+  if (Array.isArray(res)) {
+    return {
+      data: res,
+      pagination: { page: 1, limit: res.length || 50, total: res.length, totalPages: 1 },
+    };
+  }
+
+  return {
+    data: res?.data ?? [],
+    pagination: res?.pagination ?? { page: 1, limit: 50, total: 0, totalPages: 1 },
+  };
+}
+
+export async function fetchOfferLetterById(id: number): Promise<OfferLetterData> {
+  const token = getAuthToken();
+  return request<OfferLetterData>(ENDPOINTS.offerLetters.byId(id), { token });
+}
+
+export async function fetchOfferLetterOptions(): Promise<OfferLetterOptionsResponse> {
+  const token = getAuthToken();
+  return request<OfferLetterOptionsResponse>(ENDPOINTS.offerLetters.options, { token });
+}
+
+export async function fetchOfferLetterStats(): Promise<OfferLetterStats> {
+  const token = getAuthToken();
+  return request<OfferLetterStats>(ENDPOINTS.offerLetters.stats, { token });
+}
+
+export async function createOfferLetterApi(letter: OfferLetterData): Promise<OfferLetterData> {
+  const token = getAuthToken();
+  return request<OfferLetterData>(ENDPOINTS.offerLetters.create, {
+    method: "POST",
+    token,
+    body: toApiPayload(letter),
+  });
+}
+
+export async function updateOfferLetterApi(
+  id: number,
+  letter: OfferLetterData,
+): Promise<OfferLetterData> {
+  const token = getAuthToken();
+  return request<OfferLetterData>(ENDPOINTS.offerLetters.update(id), {
+    method: "PATCH",
+    token,
+    body: toApiPayload(letter),
+  });
+}
+
+export async function updateOfferLetterStatusApi(
+  id: number,
+  status: OfferLetterStatus,
+  reason?: string,
+): Promise<OfferLetterData> {
+  const token = getAuthToken();
+  return request<OfferLetterData>(ENDPOINTS.offerLetters.status(id), {
+    method: "PATCH",
+    token,
+    body: { status, reason },
+  });
+}
+
+export async function duplicateOfferLetterApi(id: number): Promise<OfferLetterData> {
+  const token = getAuthToken();
+  return request<OfferLetterData>(ENDPOINTS.offerLetters.duplicate(id), {
+    method: "POST",
+    token,
+  });
+}
+
+export async function deleteOfferLetterApi(id: number): Promise<void> {
+  const token = getAuthToken();
+  await request<{ success: boolean }>(ENDPOINTS.offerLetters.delete(id), {
+    method: "DELETE",
+    token,
+  });
+}
+
+export function extractDesignationLabels(
+  options?: OfferLetterOptionsResponse | null,
   fallbackEmployees: EmployeeOption[] = [],
-): Promise<string[]> {
+): string[] {
   const seen = new Set<string>();
   const labels: string[] = [];
 
-  const addRoleName = (raw?: string | null) => {
+  const add = (raw?: string | null) => {
     if (!raw?.trim()) return;
-    const formatted = roleLabel(raw.trim());
-    if (formatted && !seen.has(formatted)) {
-      seen.add(formatted);
-      labels.push(formatted);
+    if (!seen.has(raw.trim())) {
+      seen.add(raw.trim());
+      labels.push(raw.trim());
     }
   };
 
-  try {
-    const roles = await fetchRoles();
-    for (const r of roles) {
-      addRoleName(r.name);
-    }
-    if (labels.length > 0) return labels;
-  } catch {
-    // Fallback below when user lacks permissions.view
+  if (options?.designations) {
+    for (const d of options.designations) add(d.name);
   }
-
+  if (options?.roles) {
+    for (const r of options.roles) add(roleLabel(r.name));
+  }
   for (const emp of fallbackEmployees) {
-    addRoleName(emp.roleName);
+    if (emp.designationTitle) add(emp.designationTitle);
+    if (emp.roleName) add(roleLabel(emp.roleName));
   }
-  for (const name of roleNames) {
-    addRoleName(name);
+  if (labels.length === 0) {
+    for (const name of roleNames) add(roleLabel(name));
   }
   return labels;
 }

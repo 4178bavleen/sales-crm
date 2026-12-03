@@ -10,6 +10,7 @@ import {
   FileSignature,
   GraduationCap,
   IndianRupee,
+  Loader2,
   Plus,
   Printer,
   Save,
@@ -30,16 +31,15 @@ import {
   OFFER_STATUS_CONFIG,
   OFFER_TYPE_CONFIG,
   createDefaultOfferLetter,
+  createOfferLetterApi,
   createSampleOfferLetter,
   createUid,
   defaultClausesForType,
   defaultStipendClauses,
-  fetchAllEmployeesForOfferLetter,
-  fetchDesignationRoles,
-  getOfferLetterById,
-  loadSavedOfferLetters,
-  nextOfferReferenceNumber,
-  saveOfferLetterRecord,
+  extractDesignationLabels,
+  fetchOfferLetterById,
+  fetchOfferLetterOptions,
+  updateOfferLetterApi,
 } from "../../lib/offerLetters";
 import type {
   EmployeeOption,
@@ -76,22 +76,20 @@ export default function GenerateOfferLetter() {
   const employeeIdParam = searchParams.get("employeeId");
   const initialTypeParam = parseTypeParam(searchParams.get("type"));
 
-  const [letter, setLetter] = useState<OfferLetterData>(() => {
-    if (editId) {
-      const found = getOfferLetterById(editId);
-      if (found) return found;
-    }
-    return createDefaultOfferLetter(
-      loadSavedOfferLetters(),
-      "Auth. Signatory",
-      initialTypeParam,
-    );
-  });
+  const [letter, setLetter] = useState<OfferLetterData>(() =>
+    createDefaultOfferLetter([], "Auth. Signatory", initialTypeParam),
+  );
 
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
   const [employeesLoading, setEmployeesLoading] = useState(true);
   const [designationOptions, setDesignationOptions] = useState<string[]>([]);
   const [rolesLoading, setRolesLoading] = useState(true);
+  const [nextRefNumbers, setNextRefNumbers] = useState<Record<
+    OfferLetterCategory,
+    string
+  > | null>(null);
+  const [loadingRecord, setLoadingRecord] = useState(Boolean(editId));
+  const [saving, setSaving] = useState(false);
   const [customDesignationMode, setCustomDesignationMode] = useState(false);
   const [manualManagerMode, setManualManagerMode] = useState(false);
   const [loadingCandidateDetail, setLoadingCandidateDetail] = useState(false);
@@ -112,22 +110,47 @@ export default function GenerateOfferLetter() {
 
   useEffect(() => {
     let active = true;
-    async function loadEmployeesAndRoles() {
+    async function loadInitialData() {
       setEmployeesLoading(true);
       setRolesLoading(true);
+      if (editId) setLoadingRecord(true);
+
       let empList: EmployeeOption[] = [];
       try {
-        empList = await fetchAllEmployeesForOfferLetter(isAdmin);
-        if (active) setEmployees(empList);
-      } finally {
-        if (active) setEmployeesLoading(false);
-      }
+        const [options, existingRecord] = await Promise.all([
+          fetchOfferLetterOptions(),
+          editId && Number.isFinite(Number(editId))
+            ? fetchOfferLetterById(Number(editId))
+            : Promise.resolve(null),
+        ]);
 
-      try {
-        const roles = await fetchDesignationRoles(empList);
-        if (active) setDesignationOptions(roles);
+        if (!active) return;
+        empList = options.employees;
+        setEmployees(empList);
+        setNextRefNumbers(options.nextReferenceNumbers);
+        setDesignationOptions(extractDesignationLabels(options, empList));
+
+        if (existingRecord) {
+          setLetter(existingRecord);
+        } else if (options.nextReferenceNumbers?.[initialTypeParam]) {
+          setLetter((prev) => ({
+            ...prev,
+            referenceNumber: options.nextReferenceNumbers[initialTypeParam],
+          }));
+        }
+      } catch (err) {
+        if (active) {
+          showToast(
+            "error",
+            err instanceof Error ? err.message : "Failed to load offer letter data.",
+          );
+        }
       } finally {
-        if (active) setRolesLoading(false);
+        if (active) {
+          setEmployeesLoading(false);
+          setRolesLoading(false);
+          setLoadingRecord(false);
+        }
       }
 
       if (active && !editId && employeeIdParam) {
@@ -142,6 +165,7 @@ export default function GenerateOfferLetter() {
             candidatePhone: match.phone || prev.candidatePhone,
             designation:
               prev.designation ||
+              match.designationTitle ||
               (match.roleName ? roleLabel(match.roleName) : ""),
             joiningDate: match.joiningDate
               ? match.joiningDate.slice(0, 10)
@@ -171,11 +195,11 @@ export default function GenerateOfferLetter() {
         }
       }
     }
-    void loadEmployeesAndRoles();
+    void loadInitialData();
     return () => {
       active = false;
     };
-  }, [isAdmin, editId, employeeIdParam]);
+  }, [isAdmin, editId, employeeIdParam, initialTypeParam, showToast]);
 
   const updateField = <K extends keyof OfferLetterData>(
     key: K,
@@ -189,14 +213,14 @@ export default function GenerateOfferLetter() {
     const isIntern = nextType === "INTERN";
     const isPromotion = nextType === "PROMOTION";
     const isRevision = nextType === "SALARY_REVISION";
-    const saved = loadSavedOfferLetters();
 
     setLetter((prev) => ({
       ...prev,
       letterType: nextType,
-      referenceNumber: editId
-        ? prev.referenceNumber
-        : nextOfferReferenceNumber(saved, nextType),
+      referenceNumber:
+        editId || prev.id
+          ? prev.referenceNumber
+          : nextRefNumbers?.[nextType] || prev.referenceNumber,
       duration: isIntern ? "3 Months" : "Permanent",
       termsHeading: isIntern
         ? "You shall be governed by the following terms and conditions of service during your tenure with Vibrantick Infotech Solutions, as amended from time to time:"
@@ -236,11 +260,15 @@ export default function GenerateOfferLetter() {
     setLetter((prev) => ({
       ...prev,
       linkedEmployeeId: employeeId,
+      departmentId: basic.departmentId ?? null,
+      designationId: basic.designationId ?? null,
       candidateName: basic.name,
       candidateEmail: basic.email,
       candidatePhone: basic.phone || prev.candidatePhone,
       designation:
-        prev.designation || (basic.roleName ? roleLabel(basic.roleName) : ""),
+        prev.designation ||
+        basic.designationTitle ||
+        (basic.roleName ? roleLabel(basic.roleName) : ""),
       joiningDate: basic.joiningDate
         ? basic.joiningDate.slice(0, 10)
         : prev.joiningDate,
@@ -298,7 +326,7 @@ export default function GenerateOfferLetter() {
   };
 
   const handleClauseChange = (
-    id: string,
+    id: number | string,
     patch: Partial<Pick<OfferLetterClause, "enabled" | "title" | "content">>,
   ) => {
     setLetter((prev) => ({
@@ -327,7 +355,7 @@ export default function GenerateOfferLetter() {
     }));
   };
 
-  const handleRemoveClause = (id: string) => {
+  const handleRemoveClause = (id: number | string) => {
     setLetter((prev) => ({
       ...prev,
       clauses: prev.clauses.filter((c) => c.id !== id),
@@ -357,7 +385,7 @@ export default function GenerateOfferLetter() {
     e.target.value = "";
   };
 
-  const handleSave = (targetStatus?: OfferLetterStatus, goToList = false) => {
+  const handleSave = async (targetStatus?: OfferLetterStatus, goToList = false) => {
     if (!letter.referenceNumber.trim()) {
       showToast("error", "Please enter a Reference No.");
       return;
@@ -376,24 +404,42 @@ export default function GenerateOfferLetter() {
       status: targetStatus ?? letter.status,
     };
 
-    const nextList = saveOfferLetterRecord(toSave);
-    const saved = nextList.find((item) => item.id === toSave.id) ?? toSave;
-    setLetter(saved);
-    showToast("success", `Saved ${saved.referenceNumber}.`);
+    setSaving(true);
+    try {
+      const existingNumericId = Number(letter.id);
+      const saved =
+        letter.id && Number.isFinite(existingNumericId) && existingNumericId > 0
+          ? await updateOfferLetterApi(existingNumericId, toSave)
+          : await createOfferLetterApi(toSave);
 
-    if (goToList) {
-      navigate("/offer-letters");
+      setLetter(saved);
+      showToast("success", `Saved ${saved.referenceNumber} to database.`);
+
+      if (goToList) {
+        navigate("/offer-letters");
+      } else if (!editId && saved.id) {
+        navigate(`/offer-letters/${saved.id}/edit`, { replace: true });
+      }
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Failed to save offer letter.",
+      );
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleLoadSample = () => {
     const sample = createSampleOfferLetter(
-      loadSavedOfferLetters(),
+      [],
       "Auth. Signatory",
       letter.letterType,
+      editId || letter.id ? letter.referenceNumber : nextRefNumbers?.[letter.letterType],
     );
     setLetter((prev) => ({
       ...sample,
+      id: prev.id,
       signatureDataUrl: prev.signatureDataUrl,
       reportingManagerId: prev.reportingManagerId,
       reportingManager: prev.reportingManager || employees[0]?.name || "Megha Khosla",
@@ -466,19 +512,29 @@ export default function GenerateOfferLetter() {
 
             <button
               type="button"
-              onClick={() => handleSave("DRAFT")}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+              disabled={saving || loadingRecord}
+              onClick={() => void handleSave("DRAFT")}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer disabled:opacity-60"
             >
-              <Save className="w-3.5 h-3.5 text-slate-500" />
+              {saving ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500" />
+              ) : (
+                <Save className="w-3.5 h-3.5 text-slate-500" />
+              )}
               Save Draft
             </button>
 
             <button
               type="button"
-              onClick={() => handleSave("ISSUED", true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 transition cursor-pointer shadow-xs"
+              disabled={saving || loadingRecord}
+              onClick={() => void handleSave("ISSUED", true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 transition cursor-pointer shadow-xs disabled:opacity-60"
             >
-              <CheckCircle2 className="w-3.5 h-3.5" />
+              {saving ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              )}
               Save & Issue
             </button>
 
@@ -515,6 +571,12 @@ export default function GenerateOfferLetter() {
       </div>
 
       {/* Main Split Workspace */}
+      {loadingRecord ? (
+        <div className="bg-white rounded-2xl border border-slate-200 py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
+          <Loader2 className="w-7 h-7 animate-spin text-[#1d61e7]" />
+          <p className="text-xs font-semibold">Loading offer letter from database...</p>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* LEFT COLUMN: Clean Structured Form */}
         <div className="xl:col-span-5 space-y-4 print:hidden">
@@ -1222,6 +1284,7 @@ export default function GenerateOfferLetter() {
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }

@@ -67,6 +67,16 @@ const permissions = [
   ['attendance.edit', 'Edit attendance records'],
   ['attendance.delete', 'Delete attendance records'],
   ['attendance.manage', 'Full attendance management (view, create, edit and delete)'],
+  ['offer_letters.view', 'View offer letters'],
+  ['offer_letters.create', 'Create and generate offer letters'],
+  ['offer_letters.edit', 'Edit offer letters and update status'],
+  ['offer_letters.delete', 'Delete offer letters'],
+  ['offer_letters.issue', 'Issue offer letters'],
+  ['salary_slips.view', 'View salary slips'],
+  ['salary_slips.create', 'Create and generate salary slips'],
+  ['salary_slips.edit', 'Edit salary slips and update status'],
+  ['salary_slips.delete', 'Delete salary slips'],
+  ['salary_slips.issue', 'Issue and mark salary slips paid'],
 ]
 
 export async function seedPermissions() {

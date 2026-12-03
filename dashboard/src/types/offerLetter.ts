@@ -4,24 +4,45 @@ export type OfferLetterCategory =
   | "PROMOTION"
   | "SALARY_REVISION";
 
-export type OfferLetterStatus = "DRAFT" | "ISSUED" | "ACCEPTED" | "DECLINED";
+export type OfferLetterStatus =
+  | "DRAFT"
+  | "ISSUED"
+  | "ACCEPTED"
+  | "DECLINED"
+  | "REVOKED"
+  | "EXPIRED";
 
 export type EmploymentWorkType = "ON_SITE" | "WORK_FROM_HOME" | "REMOTE";
 
 export interface OfferLetterClause {
-  id: string;
+  id: number | string;
+  sortOrder?: number;
   title: string;
   enabled: boolean;
   content: string;
   bullets?: string[];
 }
 
+export interface OfferLetterStatusHistoryItem {
+  id: number;
+  fromStatus: OfferLetterStatus | null;
+  toStatus: OfferLetterStatus;
+  note?: string | null;
+  changedAt: string;
+  changedBy?: {
+    id: number;
+    name: string;
+    email: string;
+  } | null;
+}
+
 export interface OfferLetterData {
-  id: string;
+  id: number | string;
   letterType: OfferLetterCategory;
   referenceNumber: string;
   duration: string;
   issueDate: string; // Letter Generation Date (YYYY-MM-DD)
+  validUntil?: string | null;
   status: OfferLetterStatus;
 
   // Company letterhead details (Vibrantick exact defaults)
@@ -37,12 +58,15 @@ export interface OfferLetterData {
   showIsoBadge: boolean;
 
   // Candidate details
+  employeeId?: number | null;
   linkedEmployeeId: number | null;
   candidateName: string;
   candidateEmail: string;
   candidatePhone: string;
 
   // Role & Employment terms
+  departmentId?: number | null;
+  designationId?: number | null;
   designation: string;
   employmentType: EmploymentWorkType;
   reportingManagerId: number | null;
@@ -72,6 +96,16 @@ export interface OfferLetterData {
   signatoryDesignation: string;
   signatureDataUrl: string | null;
 
+  // Audit & Lifecycle
+  issuedAt?: string | null;
+  acceptedAt?: string | null;
+  declinedAt?: string | null;
+  revokedAt?: string | null;
+  statusReason?: string | null;
+  statusHistory?: OfferLetterStatusHistoryItem[];
+  createdBy?: { id: number; name: string; email: string } | null;
+  updatedBy?: { id: number; name: string; email: string } | null;
+
   createdAt: string;
   updatedAt: string;
 }
@@ -81,6 +115,32 @@ export interface EmployeeOption {
   name: string;
   email: string;
   phone?: string | null;
-  roleName?: string;
+  roleName?: string | null;
   joiningDate?: string | null;
+  employeeCode?: string | null;
+  designationTitle?: string | null;
+  departmentId?: number | null;
+  designationId?: number | null;
+}
+
+export interface OfferLetterStats {
+  total: number;
+  employeeOffers: number;
+  internOffers: number;
+  promotions: number;
+  salaryRevisions: number;
+  drafts: number;
+  issued: number;
+  accepted: number;
+  declined: number;
+  revoked: number;
+  expired: number;
+}
+
+export interface OfferLetterOptionsResponse {
+  employees: EmployeeOption[];
+  departments: Array<{ id: number; name: string }>;
+  designations: Array<{ id: number; name: string; departmentId: number | null }>;
+  roles: Array<{ id: number; name: string }>;
+  nextReferenceNumbers: Record<OfferLetterCategory, string>;
 }

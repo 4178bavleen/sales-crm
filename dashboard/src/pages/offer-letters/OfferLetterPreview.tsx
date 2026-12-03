@@ -156,7 +156,10 @@ export default function OfferLetterPreview({ letter }: OfferLetterPreviewProps) 
                 <ul className="list-disc pl-7 space-y-2.5">
                   {enabledClauses.map((clause, index) => {
                     // Highlight key dynamic tokens cleanly on the first two internship bullets
-                    if (clause.id === "intern-1") {
+                    if (
+                      clause.id === "intern-1" ||
+                      (index === 0 && clause.content.includes("{{reportingManager}}"))
+                    ) {
                       return (
                         <li key={clause.id || index} className="break-inside-avoid">
                           You are being hired as a{" "}
@@ -168,7 +171,10 @@ export default function OfferLetterPreview({ letter }: OfferLetterPreviewProps) 
                         </li>
                       );
                     }
-                    if (clause.id === "intern-2") {
+                    if (
+                      clause.id === "intern-2" ||
+                      (index === 1 && clause.content.includes("{{duration}}"))
+                    ) {
                       return (
                         <li key={clause.id || index} className="break-inside-avoid">
                           Your internship will commence on{" "}

@@ -304,8 +304,17 @@ model User {
   hrAttendance          Attendance[]           @relation("HRAttendance")
   hrLeaveRequests       LeaveRequest[]         @relation("HRLeaveEmployee")
   hrApprovedLeaves      LeaveRequest[]         @relation("HRLeaveApprover")
-  hrPayrollRecords      PayrollRecord[]        @relation("HRPayroll")
-  hrDocuments           EmployeeDocument[]     @relation("HRDocument")
+  hrPayrollRecords         PayrollRecord[]            @relation("HRPayroll")
+  hrDocuments              EmployeeDocument[]         @relation("HRDocument")
+  offerLetters             OfferLetter[]              @relation("OfferEmployee")
+  managedOfferLetters      OfferLetter[]              @relation("OfferReportingManager")
+  createdOfferLetters      OfferLetter[]              @relation("OfferCreatedBy")
+  updatedOfferLetters      OfferLetter[]              @relation("OfferUpdatedBy")
+  offerLetterStatusChanges OfferLetterStatusHistory[] @relation("OfferStatusChangedBy")
+  salarySlips              SalarySlip[]               @relation("SalarySlipEmployee")
+  createdSalarySlips       SalarySlip[]               @relation("SalarySlipCreatedBy")
+  updatedSalarySlips       SalarySlip[]               @relation("SalarySlipUpdatedBy")
+  salarySlipStatusChanges  SalarySlipStatusHistory[]  @relation("SalarySlipStatusChangedBy")
 
   @@index([roleId])
   @@index([teamId])
@@ -340,6 +349,8 @@ model HrDepartment {
   head         User?            @relation("HRDepartmentHead", fields: [headUserId], references: [id])
   profiles     EmployeeProfile[]
   designations HrDesignation[]
+  offerLetters OfferLetter[]
+  salarySlips  SalarySlip[]
 
   @@map("hr_departments")
 }
@@ -352,8 +363,10 @@ model HrDesignation {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  department HrDepartment?    @relation(fields: [departmentId], references: [id], onDelete: SetNull)
-  profiles   EmployeeProfile[]
+  department   HrDepartment?    @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  profiles     EmployeeProfile[]
+  offerLetters OfferLetter[]
+  salarySlips  SalarySlip[]
 
   @@index([departmentId])
   @@map("hr_designations")
@@ -533,6 +546,281 @@ model EmployeeDocument {
 
   @@index([userId])
   @@map("hr_employee_documents")
+}
+
+enum OfferLetterType {
+  EMPLOYEE
+  INTERN
+  PROMOTION
+  SALARY_REVISION
+}
+
+enum OfferLetterStatus {
+  DRAFT
+  ISSUED
+  ACCEPTED
+  DECLINED
+  REVOKED
+  EXPIRED
+}
+
+enum OfferWorkMode {
+  ON_SITE
+  WORK_FROM_HOME
+  REMOTE
+}
+
+enum OfferSalaryPeriod {
+  MONTHLY
+  ANNUAL
+}
+
+model OfferLetter {
+  id                  Int               @id @default(autoincrement())
+  referenceNumber     String            @unique @db.VarChar(80)
+  letterType          OfferLetterType   @default(EMPLOYEE)
+  status              OfferLetterStatus @default(DRAFT)
+  issueDate           DateTime          @db.Date
+  joiningDate         DateTime          @db.Date
+  validUntil          DateTime?         @db.Date
+  duration            String            @db.VarChar(100)
+
+  // Candidate / Employee linkage
+  employeeId          Int?
+  candidateName       String            @db.VarChar(200)
+  candidateEmail      String?           @db.VarChar(200)
+  candidatePhone      String?           @db.VarChar(50)
+
+  // Role & Reporting
+  departmentId        Int?
+  designationId       Int?
+  designation         String            @db.VarChar(200)
+  employmentType      OfferWorkMode     @default(ON_SITE)
+  reportingManagerId  Int?
+  reportingManager    String            @db.VarChar(200)
+  workingHours        String            @default("10:00 AM to 6:30 PM, Monday to Friday") @db.VarChar(255)
+
+  // Compensation
+  currency            String            @default("INR") @db.VarChar(10)
+  salaryPeriod        OfferSalaryPeriod @default(MONTHLY)
+  salaryAmount        Decimal           @db.Decimal(14, 2)
+  incentiveNote       String?           @db.Text
+
+  // Company letterhead snapshot
+  companyName         String            @default("Vibrantick Infotech Solutions") @db.VarChar(255)
+  companyAddressLine1 String?           @db.VarChar(255)
+  companyAddressLine2 String?           @db.VarChar(255)
+  companyEmail        String?           @db.VarChar(255)
+  companyPhone1       String?           @db.VarChar(50)
+  companyPhone2       String?           @db.VarChar(50)
+  companyWebsite      String?           @db.VarChar(255)
+  registrationNumber  String?           @db.VarChar(100)
+  companyLogo         String?           @db.VarChar(500)
+  showIsoBadge        Boolean           @default(true)
+
+  // Template copy & clauses
+  introParagraph      String?           @db.Text
+  employeeSubIntro    String?           @db.Text
+  termsHeading        String?           @db.Text
+  stipendSectionTitle String?           @db.VarChar(255)
+  stipendClauses      Json?
+  acceptanceNote      String?           @db.Text
+  closingSalutation   String?           @db.Text
+  closingDepartment   String?           @db.VarChar(150)
+
+  // Authorized signatory
+  signatoryName        String           @db.VarChar(200)
+  signatoryDesignation String           @db.VarChar(200)
+  signatureDataUrl     String?          @db.Text
+
+  // Lifecycle & audit timestamps
+  issuedAt            DateTime?
+  acceptedAt          DateTime?
+  declinedAt          DateTime?
+  revokedAt           DateTime?
+  statusReason        String?           @db.Text
+  createdById         Int?
+  updatedById         Int?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  deletedAt           DateTime?
+
+  employee         User?                      @relation("OfferEmployee", fields: [employeeId], references: [id], onDelete: SetNull)
+  reportingMgrUser User?                      @relation("OfferReportingManager", fields: [reportingManagerId], references: [id], onDelete: SetNull)
+  department       HrDepartment?              @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  designationRef   HrDesignation?             @relation(fields: [designationId], references: [id], onDelete: SetNull)
+  createdBy        User?                      @relation("OfferCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy        User?                      @relation("OfferUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  clauses          OfferLetterClause[]
+  statusHistory    OfferLetterStatusHistory[]
+
+  @@index([employeeId])
+  @@index([reportingManagerId])
+  @@index([departmentId])
+  @@index([designationId])
+  @@index([letterType, status])
+  @@index([issueDate])
+  @@index([deletedAt])
+  @@map("offer_letters")
+}
+
+model OfferLetterClause {
+  id            Int         @id @default(autoincrement())
+  offerLetterId Int
+  sortOrder     Int         @default(0)
+  title         String      @default("") @db.VarChar(255)
+  content       String      @default("") @db.Text
+  bullets       Json?
+  enabled       Boolean     @default(true)
+
+  offerLetter OfferLetter @relation(fields: [offerLetterId], references: [id], onDelete: Cascade)
+
+  @@index([offerLetterId, sortOrder])
+  @@map("offer_letter_clauses")
+}
+
+model OfferLetterStatusHistory {
+  id            Int                @id @default(autoincrement())
+  offerLetterId Int
+  fromStatus    OfferLetterStatus?
+  toStatus      OfferLetterStatus
+  changedById   Int?
+  note          String?            @db.Text
+  changedAt     DateTime           @default(now())
+
+  offerLetter OfferLetter @relation(fields: [offerLetterId], references: [id], onDelete: Cascade)
+  changedBy   User?       @relation("OfferStatusChangedBy", fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([offerLetterId, changedAt])
+  @@map("offer_letter_status_history")
+}
+
+enum SalarySlipStatus {
+  DRAFT
+  ISSUED
+  PAID
+  CANCELLED
+}
+
+enum SalarySlipItemType {
+  EARNING
+  DEDUCTION
+}
+
+model SalarySlip {
+  id                  Int                      @id @default(autoincrement())
+  slipNumber          String                   @unique @db.VarChar(80)
+  status              SalarySlipStatus         @default(DRAFT)
+  payMonth            Int
+  payYear             Int
+  periodStart         DateTime                 @db.Date
+  periodEnd           DateTime                 @db.Date
+  issueDate           DateTime                 @db.Date
+  paidAt              DateTime?
+  paymentMethod       TransactionPaymentMethod @default(BANK_TRANSFER)
+  paymentReference    String?                  @db.VarChar(120)
+
+  // Employee linkage & snapshot
+  employeeId          Int?
+  employeeName        String                   @db.VarChar(200)
+  employeeEmail       String?                  @db.VarChar(200)
+  employeeCode        String?                  @db.VarChar(80)
+  fatherName          String?                  @db.VarChar(200)
+  dateOfBirth         DateTime?                @db.Date
+  departmentId        Int?
+  departmentName      String?                  @db.VarChar(150)
+  designationId       Int?
+  designation         String                   @db.VarChar(200)
+  joiningDate         DateTime?                @db.Date
+  panNumber           String?                  @db.VarChar(50)
+  bankName            String?                  @db.VarChar(150)
+  bankAccountNumber   String?                  @db.VarChar(80)
+  bankIfscCode        String?                  @db.VarChar(40)
+
+  // Attendance / Days Summary
+  totalDays           Decimal                  @default(30) @db.Decimal(5, 1)
+  paidDays            Decimal                  @default(30) @db.Decimal(5, 1)
+  lopDays             Decimal                  @default(0) @db.Decimal(5, 1)
+
+  // Compensation totals
+  currency            String                   @default("INR") @db.VarChar(10)
+  grossEarnings       Decimal                  @default(0) @db.Decimal(14, 2)
+  totalDeductions     Decimal                  @default(0) @db.Decimal(14, 2)
+  netPay              Decimal                  @default(0) @db.Decimal(14, 2)
+
+  // Company letterhead snapshot
+  companyName         String                   @default("Vibrantick Infotech Solutions") @db.VarChar(255)
+  companyAddressLine1 String?                  @db.VarChar(255)
+  companyAddressLine2 String?                  @db.VarChar(255)
+  companyEmail        String?                  @db.VarChar(255)
+  companyPhone1       String?                  @db.VarChar(50)
+  companyPhone2       String?                  @db.VarChar(50)
+  companyWebsite      String?                  @db.VarChar(255)
+  registrationNumber  String?                  @db.VarChar(100)
+  companyLogo         String?                  @db.VarChar(500)
+  showIsoBadge        Boolean                  @default(true)
+
+  // Notes & Signatory
+  notes                String?                 @db.Text
+  signatoryName        String                  @default("Auth. Signatory") @db.VarChar(200)
+  signatoryDesignation String                  @default("Auth. Signatory") @db.VarChar(200)
+  signatureDataUrl     String?                 @db.Text
+
+  // Lifecycle & audit
+  issuedAt            DateTime?
+  cancelledAt         DateTime?
+  statusReason        String?                  @db.Text
+  createdById         Int?
+  updatedById         Int?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+  deletedAt           DateTime?
+
+  employee       User?                     @relation("SalarySlipEmployee", fields: [employeeId], references: [id], onDelete: SetNull)
+  department     HrDepartment?             @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  designationRef HrDesignation?            @relation(fields: [designationId], references: [id], onDelete: SetNull)
+  createdBy      User?                     @relation("SalarySlipCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy      User?                     @relation("SalarySlipUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  items          SalarySlipItem[]
+  statusHistory  SalarySlipStatusHistory[]
+
+  @@index([employeeId, payYear, payMonth])
+  @@index([payYear, payMonth, status])
+  @@index([departmentId])
+  @@index([designationId])
+  @@index([deletedAt])
+  @@map("salary_slips")
+}
+
+model SalarySlipItem {
+  id           Int                @id @default(autoincrement())
+  salarySlipId Int
+  type         SalarySlipItemType
+  label        String             @db.VarChar(150)
+  scale        String?            @db.VarChar(80)
+  amount       Decimal            @default(0) @db.Decimal(14, 2)
+  sortOrder    Int                @default(0)
+
+  salarySlip SalarySlip @relation(fields: [salarySlipId], references: [id], onDelete: Cascade)
+
+  @@index([salarySlipId, type, sortOrder])
+  @@map("salary_slip_items")
+}
+
+model SalarySlipStatusHistory {
+  id           Int               @id @default(autoincrement())
+  salarySlipId Int
+  fromStatus   SalarySlipStatus?
+  toStatus     SalarySlipStatus
+  changedById  Int?
+  note         String?           @db.Text
+  changedAt    DateTime          @default(now())
+
+  salarySlip SalarySlip @relation(fields: [salarySlipId], references: [id], onDelete: Cascade)
+  changedBy  User?      @relation("SalarySlipStatusChangedBy", fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([salarySlipId, changedAt])
+  @@map("salary_slip_status_history")
 }
 
 // ---------------------------------------------------------------------

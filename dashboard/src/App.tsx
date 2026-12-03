@@ -23,6 +23,8 @@ import Attendance from "./pages/attendance/Attendance";
 import Leaves from "./pages/leaves/Leaves";
 import OfferLetters from "./pages/offer-letters/OfferLetters";
 import GenerateOfferLetter from "./pages/offer-letters/GenerateOfferLetter";
+import SalarySlips from "./pages/salary-slips/SalarySlips";
+import AddSalarySlip from "./pages/salary-slips/AddSalarySlip";
 import RolesAndPermissions from "./pages/permissions/RolesAndPermissions";
 import Notifications from "./pages/notifications/Notifications";
 import AuditLogs from "./pages/audit-logs/AuditLogs";
@@ -88,11 +90,16 @@ function AppShell() {
             <Route path="/leaves" element={<ProtectedRoute permission="leave.view"><Leaves /></ProtectedRoute>} />
             <Route path="/leave-management" element={<ProtectedRoute permission="leave.view"><Leaves /></ProtectedRoute>} />
             <Route path="/my-leaves" element={<ProtectedRoute permission="leave.view"><Leaves /></ProtectedRoute>} />
-            <Route path="/offer-letters" element={<OfferLetters />} />
-            <Route path="/offer-letter" element={<OfferLetters />} />
-            <Route path="/hrms/offer-letters" element={<OfferLetters />} />
-            <Route path="/offer-letters/new" element={<GenerateOfferLetter />} />
-            <Route path="/offer-letters/:id/edit" element={<GenerateOfferLetter />} />
+            <Route path="/offer-letters" element={<ProtectedRoute permission="offer_letters.view"><OfferLetters /></ProtectedRoute>} />
+            <Route path="/offer-letter" element={<ProtectedRoute permission="offer_letters.view"><OfferLetters /></ProtectedRoute>} />
+            <Route path="/hrms/offer-letters" element={<ProtectedRoute permission="offer_letters.view"><OfferLetters /></ProtectedRoute>} />
+            <Route path="/offer-letters/new" element={<ProtectedRoute permission="offer_letters.create"><GenerateOfferLetter /></ProtectedRoute>} />
+            <Route path="/offer-letters/:id/edit" element={<ProtectedRoute permission="offer_letters.edit"><GenerateOfferLetter /></ProtectedRoute>} />
+            <Route path="/salary-slips" element={<ProtectedRoute permission="salary_slips.view"><SalarySlips /></ProtectedRoute>} />
+            <Route path="/salary-slip" element={<ProtectedRoute permission="salary_slips.view"><SalarySlips /></ProtectedRoute>} />
+            <Route path="/hrms/salary-slips" element={<ProtectedRoute permission="salary_slips.view"><SalarySlips /></ProtectedRoute>} />
+            <Route path="/salary-slips/new" element={<ProtectedRoute permission="salary_slips.create"><AddSalarySlip /></ProtectedRoute>} />
+            <Route path="/salary-slips/:id/edit" element={<ProtectedRoute permission="salary_slips.edit"><AddSalarySlip /></ProtectedRoute>} />
             <Route path="/permissions" element={<ProtectedRoute permission={["roles.view", "permissions.view"]}><RolesAndPermissions /></ProtectedRoute>} />
             <Route path="/roles-permissions" element={<ProtectedRoute permission={["roles.view", "permissions.view"]}><RolesAndPermissions /></ProtectedRoute>} />
             <Route path="/settings" element={<ProtectedRoute adminOnly><Settings /></ProtectedRoute>} />

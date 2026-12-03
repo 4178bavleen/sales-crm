@@ -251,6 +251,31 @@ export const ENDPOINTS = {
     policyById: (id: number) => `/leaves/policies/${id}`,
   },
 
+  offerLetters: {
+    list: "/offer-letters",
+    options: "/offer-letters/options",
+    stats: "/offer-letters/stats",
+    byId: (id: number) => `/offer-letters/${id}`,
+    create: "/offer-letters",
+    update: (id: number) => `/offer-letters/${id}`,
+    status: (id: number) => `/offer-letters/${id}/status`,
+    duplicate: (id: number) => `/offer-letters/${id}/duplicate`,
+    delete: (id: number) => `/offer-letters/${id}`,
+  },
+
+  salarySlips: {
+    list: "/salary-slips",
+    options: "/salary-slips/options",
+    attendanceSummary: "/salary-slips/attendance-summary",
+    stats: "/salary-slips/stats",
+    byId: (id: number) => `/salary-slips/${id}`,
+    create: "/salary-slips",
+    update: (id: number) => `/salary-slips/${id}`,
+    status: (id: number) => `/salary-slips/${id}/status`,
+    duplicate: (id: number) => `/salary-slips/${id}/duplicate`,
+    delete: (id: number) => `/salary-slips/${id}`,
+  },
+
 } as const;
 
 /** Join the base URL with a path into an absolute request URL. */

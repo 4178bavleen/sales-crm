@@ -14,7 +14,6 @@ import {
   RotateCw,
   ScrollText,
   Search,
-  Sparkles,
   Trash2,
   TrendingUp,
   Users,
@@ -22,26 +21,26 @@ import {
 } from "lucide-react";
 import StatCard from "../../components/ui/StatCard";
 import OfferLetterPreview from "./OfferLetterPreview";
-import { useSession } from "../../lib/useSession";
+import { hasPermission } from "../../components/auth/ProtectedRoute";
 import { roleLabel } from "../../lib/users";
 import {
   EMPLOYMENT_WORK_TYPE_LABELS,
   OFFER_STATUS_CONFIG,
   OFFER_TYPE_CONFIG,
-  createSampleOfferLetter,
-  createUid,
-  deleteOfferLetterRecord,
-  fetchAllEmployeesForOfferLetter,
+  deleteOfferLetterApi,
+  duplicateOfferLetterApi,
+  fetchOfferLetterOptions,
+  fetchOfferLetterStats,
+  fetchOfferLetters,
   formatCurrencyAmount,
   formatOfferDate,
-  loadSavedOfferLetters,
-  nextOfferReferenceNumber,
-  saveOfferLetterRecord,
+  updateOfferLetterStatusApi,
 } from "../../lib/offerLetters";
 import type {
   EmployeeOption,
   OfferLetterCategory,
   OfferLetterData,
+  OfferLetterStats,
   OfferLetterStatus,
 } from "../../types/offerLetter";
 
@@ -79,16 +78,16 @@ const LETTER_COLUMNS: Array<{
 
 export default function OfferLetters() {
   const navigate = useNavigate();
-  const session = useSession();
-  const isAdmin = session?.user?.role?.toUpperCase() === "ADMIN";
-  const currentUserName = session?.user?.name || "Auth. Signatory";
+  const canCreate = hasPermission("offer_letters.create");
+  const canEdit = hasPermission("offer_letters.edit");
+  const canDelete = hasPermission("offer_letters.delete");
 
   const [activeTab, setActiveTab] = useState<"employees" | "all">("employees");
   const [employees, setEmployees] = useState<EmployeeOption[]>([]);
-  const [employeesLoading, setEmployeesLoading] = useState(true);
-  const [savedLetters, setSavedLetters] = useState<OfferLetterData[]>(() =>
-    loadSavedOfferLetters(),
-  );
+  const [savedLetters, setSavedLetters] = useState<OfferLetterData[]>([]);
+  const [serverStats, setServerStats] = useState<OfferLetterStats | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<number | string | null>(null);
 
   const [typeFilter, setTypeFilter] = useState<"ALL" | OfferLetterCategory>("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | OfferLetterStatus>("ALL");
@@ -106,66 +105,99 @@ export default function OfferLetters() {
     }, 3500);
   }, []);
 
-  const handleRefresh = useCallback(async () => {
-    setEmployeesLoading(true);
-    setSavedLetters(loadSavedOfferLetters());
+  const loadData = useCallback(async () => {
+    setLoading(true);
     try {
-      const list = await fetchAllEmployeesForOfferLetter(isAdmin);
-      setEmployees(list);
+      const [lettersRes, optionsRes, statsRes] = await Promise.all([
+        fetchOfferLetters({ limit: 200 }),
+        fetchOfferLetterOptions(),
+        fetchOfferLetterStats(),
+      ]);
+      setSavedLetters(lettersRes.data);
+      setEmployees(optionsRes.employees);
+      setServerStats(statsRes);
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Failed to load offer letters.",
+      );
     } finally {
-      setEmployeesLoading(false);
+      setLoading(false);
     }
-  }, [isAdmin]);
+  }, [showToast]);
 
   useEffect(() => {
-    let active = true;
-    fetchAllEmployeesForOfferLetter(isAdmin)
-      .then((list) => {
-        if (active) setEmployees(list);
-      })
-      .finally(() => {
-        if (active) setEmployeesLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isAdmin]);
+    void loadData();
+  }, [loadData]);
 
-  const handleLoadDemoSamples = () => {
-    const existing = loadSavedOfferLetters();
-    const empSample = createSampleOfferLetter(existing, currentUserName, "EMPLOYEE");
-    const afterEmp = saveOfferLetterRecord(empSample);
-    const internSample = createSampleOfferLetter(afterEmp, currentUserName, "INTERN");
-    const finalList = saveOfferLetterRecord(internSample);
-    setSavedLetters(finalList);
-    showToast("success", "Added sample Employee and Internship offer letters.");
+  const handleDuplicate = async (record: OfferLetterData) => {
+    const id = Number(record.id);
+    if (!Number.isFinite(id)) return;
+    setBusyId(record.id);
+    try {
+      const cloned = await duplicateOfferLetterApi(id);
+      setSavedLetters((prev) => [cloned, ...prev]);
+      const statsRes = await fetchOfferLetterStats().catch(() => null);
+      if (statsRes) setServerStats(statsRes);
+      showToast("success", `Duplicated as ${cloned.referenceNumber}.`);
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Failed to duplicate letter.",
+      );
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const handleDuplicate = (record: OfferLetterData) => {
-    const cloned: OfferLetterData = {
-      ...record,
-      id: createUid("ol"),
-      referenceNumber: nextOfferReferenceNumber(savedLetters, record.letterType),
-      status: "DRAFT",
-    };
-    const nextList = saveOfferLetterRecord(cloned);
-    setSavedLetters(nextList);
-    showToast("success", `Duplicated as ${cloned.referenceNumber}.`);
+  const handleDelete = async (recordId: number | string) => {
+    const id = Number(recordId);
+    if (!Number.isFinite(id)) return;
+    if (!window.confirm("Delete this offer letter?")) return;
+
+    setBusyId(recordId);
+    try {
+      await deleteOfferLetterApi(id);
+      setSavedLetters((prev) => prev.filter((item) => Number(item.id) !== id));
+      if (Number(previewLetter?.id) === id) setPreviewLetter(null);
+      const statsRes = await fetchOfferLetterStats().catch(() => null);
+      if (statsRes) setServerStats(statsRes);
+      showToast("success", "Offer letter deleted.");
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Failed to delete letter.",
+      );
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const handleDelete = (id: string) => {
-    if (!window.confirm("Delete this letter?")) return;
-    const nextList = deleteOfferLetterRecord(id);
-    setSavedLetters(nextList);
-    if (previewLetter?.id === id) setPreviewLetter(null);
-    showToast("success", "Letter deleted.");
-  };
-
-  const handleStatusChange = (record: OfferLetterData, status: OfferLetterStatus) => {
-    const nextList = saveOfferLetterRecord({ ...record, status });
-    setSavedLetters(nextList);
-    if (previewLetter?.id === record.id) {
-      setPreviewLetter(nextList.find((item) => item.id === record.id) ?? null);
+  const handleStatusChange = async (
+    record: OfferLetterData,
+    status: OfferLetterStatus,
+  ) => {
+    const id = Number(record.id);
+    if (!Number.isFinite(id)) return;
+    setBusyId(record.id);
+    try {
+      const updated = await updateOfferLetterStatusApi(id, status);
+      setSavedLetters((prev) =>
+        prev.map((item) => (Number(item.id) === id ? updated : item)),
+      );
+      if (Number(previewLetter?.id) === id) {
+        setPreviewLetter(updated);
+      }
+      const statsRes = await fetchOfferLetterStats().catch(() => null);
+      if (statsRes) setServerStats(statsRes);
+      showToast("success", `Updated status to ${OFFER_STATUS_CONFIG[status].label}.`);
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Failed to update status.",
+      );
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -182,9 +214,10 @@ export default function OfferLetters() {
       return savedLetters
         .filter((l) => {
           if ((l.letterType || "EMPLOYEE") !== category) return false;
-          if (l.linkedEmployeeId && l.linkedEmployeeId === emp.id) return true;
+          const linkedId = l.linkedEmployeeId ?? l.employeeId;
+          if (linkedId && linkedId === emp.id) return true;
           if (
-            !l.linkedEmployeeId &&
+            !linkedId &&
             empEmail &&
             l.candidateEmail?.trim().toLowerCase() === empEmail
           ) {
@@ -198,6 +231,14 @@ export default function OfferLetters() {
   );
 
   const stats = useMemo(() => {
+    if (serverStats) {
+      return {
+        totalEmployees: employees.length,
+        employeeOffers: serverStats.employeeOffers,
+        internOffers: serverStats.internOffers,
+        promotionsAndRevisions: serverStats.promotions + serverStats.salaryRevisions,
+      };
+    }
     return {
       totalEmployees: employees.length,
       employeeOffers: savedLetters.filter(
@@ -208,7 +249,7 @@ export default function OfferLetters() {
         (l) => l.letterType === "PROMOTION" || l.letterType === "SALARY_REVISION",
       ).length,
     };
-  }, [employees.length, savedLetters]);
+  }, [employees.length, savedLetters, serverStats]);
 
   const filteredEmployees = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -260,10 +301,10 @@ export default function OfferLetters() {
 
       {/* Main Workspace (Hidden on Print) */}
       <div className="print:hidden space-y-5">
-        {/* Clean Header */}
+        {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="page-heading">HRMS Offer Letters</h1>
+            <h1 className="page-heading">All Offer Letters</h1>
             <p className="page-subheading">
               Manage employee offer, internship, promotion, and salary revision letters in one place.
             </p>
@@ -272,22 +313,25 @@ export default function OfferLetters() {
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => void handleRefresh()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-xs"
+              onClick={() => void loadData()}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-xs disabled:opacity-60"
               title="Refresh employees and letters"
             >
-              <RotateCw className={`w-3.5 h-3.5 ${employeesLoading ? "animate-spin" : ""}`} />
+              <RotateCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh
             </button>
 
-            <button
-              type="button"
-              onClick={() => navigate("/offer-letters/new")}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d61e7] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1752c8] transition cursor-pointer shadow-sm shadow-blue-600/20"
-            >
-              <Plus className="w-4 h-4" />
-              Generate Letter
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={() => navigate("/offer-letters/new")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d61e7] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1752c8] transition cursor-pointer shadow-sm shadow-blue-600/20"
+              >
+                <Plus className="w-4 h-4" />
+                Generate Offer Letter
+              </button>
+            )}
           </div>
         </div>
 
@@ -311,7 +355,7 @@ export default function OfferLetters() {
           </div>
         )}
 
-        {/* KPI Stats Cards (Global StatCard) */}
+        {/* KPI Stats Cards */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard
             label="Total Employees"
@@ -443,22 +487,22 @@ export default function OfferLetters() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1">
-                  {(["ALL", "DRAFT", "ISSUED", "ACCEPTED", "DECLINED"] as const).map(
-                    (st) => (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => setStatusFilter(st)}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                          statusFilter === st
-                            ? "bg-blue-50 text-[#1d61e7] border border-blue-200"
-                            : "text-slate-500 hover:bg-slate-100 border border-transparent"
-                        }`}
-                      >
-                        {st === "ALL" ? "All Status" : OFFER_STATUS_CONFIG[st].label}
-                      </button>
-                    ),
-                  )}
+                  {(
+                    ["ALL", "DRAFT", "ISSUED", "ACCEPTED", "DECLINED", "REVOKED", "EXPIRED"] as const
+                  ).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setStatusFilter(st)}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                        statusFilter === st
+                          ? "bg-blue-50 text-[#1d61e7] border border-blue-200"
+                          : "text-slate-500 hover:bg-slate-100 border border-transparent"
+                      }`}
+                    >
+                      {st === "ALL" ? "All Status" : OFFER_STATUS_CONFIG[st].label}
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
@@ -467,10 +511,10 @@ export default function OfferLetters() {
           {/* VIEW 1: EMPLOYEES MATRIX */}
           {activeTab === "employees" && (
             <>
-              {employeesLoading ? (
+              {loading ? (
                 <div className="py-16 flex flex-col items-center justify-center gap-2 text-slate-500">
                   <Loader2 className="w-6 h-6 animate-spin text-[#1d61e7]" />
-                  <p className="text-xs font-medium">Loading employees...</p>
+                  <p className="text-xs font-medium">Loading employees and offer letters...</p>
                 </div>
               ) : filteredEmployees.length === 0 ? (
                 <div className="py-16 px-4 text-center space-y-3">
@@ -485,14 +529,16 @@ export default function OfferLetters() {
                       You can still generate letters for external candidates anytime.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => navigate("/offer-letters/new")}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d61e7] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1752c8] cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Generate Letter
-                  </button>
+                  {canCreate && (
+                    <button
+                      type="button"
+                      onClick={() => navigate("/offer-letters/new")}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d61e7] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1752c8] cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Generate Offer Letter
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -538,9 +584,11 @@ export default function OfferLetters() {
                                     {emp.name}
                                   </p>
                                   <p className="text-[11px] text-slate-500 truncate">
-                                    {emp.roleName
-                                      ? roleLabel(emp.roleName)
-                                      : emp.email}
+                                    {emp.designationTitle
+                                      ? emp.designationTitle
+                                      : emp.roleName
+                                        ? roleLabel(emp.roleName)
+                                        : emp.email}
                                   </p>
                                 </div>
                               </div>
@@ -580,18 +628,20 @@ export default function OfferLetters() {
                                       </button>
 
                                       <div className="flex items-center gap-0.5 shrink-0">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            navigate(
-                                              `/offer-letters/new?id=${encodeURIComponent(latest.id)}`,
-                                            )
-                                          }
-                                          className="p-1 rounded-md text-slate-400 hover:text-[#1d61e7] hover:bg-blue-50 transition cursor-pointer"
-                                          title="Edit"
-                                        >
-                                          <Edit3 className="w-3.5 h-3.5" />
-                                        </button>
+                                        {canEdit && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              navigate(
+                                                `/offer-letters/${encodeURIComponent(String(latest.id))}/edit`,
+                                              )
+                                            }
+                                            className="p-1 rounded-md text-slate-400 hover:text-[#1d61e7] hover:bg-blue-50 transition cursor-pointer"
+                                            title="Edit"
+                                          >
+                                            <Edit3 className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
                                         <button
                                           type="button"
                                           onClick={() => handlePrintRecord(latest)}
@@ -600,21 +650,23 @@ export default function OfferLetters() {
                                         >
                                           <Printer className="w-3.5 h-3.5" />
                                         </button>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            navigate(
-                                              `/offer-letters/new?type=${col.type}&employeeId=${emp.id}`,
-                                            )
-                                          }
-                                          className="p-1 rounded-md text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 transition cursor-pointer"
-                                          title={`Issue new ${col.shortTitle}`}
-                                        >
-                                          <Plus className="w-3.5 h-3.5" />
-                                        </button>
+                                        {canCreate && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              navigate(
+                                                `/offer-letters/new?type=${col.type}&employeeId=${emp.id}`,
+                                              )
+                                            }
+                                            className="p-1 rounded-md text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 transition cursor-pointer"
+                                            title={`Issue new ${col.shortTitle}`}
+                                          >
+                                            <Plus className="w-3.5 h-3.5" />
+                                          </button>
+                                        )}
                                       </div>
                                     </div>
-                                  ) : (
+                                  ) : canCreate ? (
                                     <button
                                       type="button"
                                       onClick={() =>
@@ -627,6 +679,8 @@ export default function OfferLetters() {
                                       <Plus className="w-3.5 h-3.5" />
                                       Generate
                                     </button>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400">—</span>
                                   )}
                                 </td>
                               );
@@ -644,7 +698,12 @@ export default function OfferLetters() {
           {/* VIEW 2: ALL GENERATED LETTERS */}
           {activeTab === "all" && (
             <>
-              {filteredLetters.length === 0 ? (
+              {loading ? (
+                <div className="py-16 flex flex-col items-center justify-center gap-2 text-slate-500">
+                  <Loader2 className="w-6 h-6 animate-spin text-[#1d61e7]" />
+                  <p className="text-xs font-medium">Loading offer letters...</p>
+                </div>
+              ) : filteredLetters.length === 0 ? (
                 <div className="py-16 px-4 text-center space-y-3">
                   <div className="mx-auto w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400">
                     <ScrollText className="w-6 h-6" />
@@ -652,35 +711,27 @@ export default function OfferLetters() {
                   <div>
                     <p className="text-sm font-semibold text-slate-800">
                       {savedLetters.length === 0
-                        ? "No letters generated yet"
+                        ? "No offer letters generated yet"
                         : "No letters match your filter"}
                     </p>
                     <p className="text-xs text-slate-500 mt-1">
                       {savedLetters.length === 0
-                        ? "Generate a letter from the Employees Matrix or load sample data."
+                        ? "Generate a new offer letter to persist it to the database."
                         : "Try clearing your search or switching filters."}
                     </p>
                   </div>
-                  <div className="flex flex-wrap justify-center gap-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => navigate("/offer-letters/new")}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d61e7] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1752c8] cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Generate Letter
-                    </button>
-                    {savedLetters.length === 0 && (
+                  {canCreate && (
+                    <div className="flex flex-wrap justify-center gap-2 pt-2">
                       <button
                         type="button"
-                        onClick={handleLoadDemoSamples}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        onClick={() => navigate("/offer-letters/new")}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d61e7] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1752c8] cursor-pointer"
                       >
-                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                        Load Sample Offers
+                        <Plus className="w-3.5 h-3.5" />
+                        Generate Offer Letter
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -701,6 +752,7 @@ export default function OfferLetters() {
                       {filteredLetters.map((item) => {
                         const cat = item.letterType || "EMPLOYEE";
                         const typeMeta = OFFER_TYPE_CONFIG[cat];
+                        const isBusy = busyId === item.id;
                         return (
                           <tr
                             key={item.id}
@@ -762,13 +814,14 @@ export default function OfferLetters() {
                             <td className="py-3 px-4">
                               <select
                                 value={item.status}
+                                disabled={!canEdit || isBusy}
                                 onChange={(e) =>
-                                  handleStatusChange(
+                                  void handleStatusChange(
                                     item,
                                     e.target.value as OfferLetterStatus,
                                   )
                                 }
-                                className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold outline-none cursor-pointer ${
+                                className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold outline-none cursor-pointer disabled:opacity-60 ${
                                   OFFER_STATUS_CONFIG[item.status].badgeClass
                                 }`}
                               >
@@ -776,6 +829,8 @@ export default function OfferLetters() {
                                 <option value="ISSUED">Issued</option>
                                 <option value="ACCEPTED">Accepted</option>
                                 <option value="DECLINED">Declined</option>
+                                <option value="REVOKED">Revoked</option>
+                                <option value="EXPIRED">Expired</option>
                               </select>
                             </td>
                             <td className="py-3 px-4">
@@ -788,18 +843,20 @@ export default function OfferLetters() {
                                 >
                                   <Eye className="w-4 h-4" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    navigate(
-                                      `/offer-letters/new?id=${encodeURIComponent(item.id)}`,
-                                    )
-                                  }
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-[#1d61e7] hover:bg-blue-50 transition cursor-pointer"
-                                  title="Edit"
-                                >
-                                  <Edit3 className="w-4 h-4" />
-                                </button>
+                                {canEdit && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      navigate(
+                                        `/offer-letters/${encodeURIComponent(String(item.id))}/edit`,
+                                      )
+                                    }
+                                    className="p-1.5 rounded-lg text-slate-500 hover:text-[#1d61e7] hover:bg-blue-50 transition cursor-pointer"
+                                    title="Edit"
+                                  >
+                                    <Edit3 className="w-4 h-4" />
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => handlePrintRecord(item)}
@@ -808,22 +865,28 @@ export default function OfferLetters() {
                                 >
                                   <Printer className="w-4 h-4" />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDuplicate(item)}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
-                                  title="Duplicate"
-                                >
-                                  <Copy className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDelete(item.id)}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                                  title="Delete"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
+                                {canCreate && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleDuplicate(item)}
+                                    className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer disabled:opacity-50"
+                                    title="Duplicate"
+                                  >
+                                    <Copy className="w-4 h-4" />
+                                  </button>
+                                )}
+                                {canDelete && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleDelete(item.id)}
+                                    className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer disabled:opacity-50"
+                                    title="Delete"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -852,18 +915,20 @@ export default function OfferLetters() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigate(
-                      `/offer-letters/new?id=${encodeURIComponent(previewLetter.id)}`,
-                    )
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  Edit
-                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(
+                        `/offer-letters/${encodeURIComponent(String(previewLetter.id))}/edit`,
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    Edit
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handlePrintRecord(previewLetter)}
