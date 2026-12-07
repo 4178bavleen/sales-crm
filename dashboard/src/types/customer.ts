@@ -28,6 +28,14 @@ export type Customer = {
   industry: string;
   /** Resolved from Customer.primaryContactId -> Contact.fullName. */
   primaryContact: string;
+  /** Resolved from Contact.phone or Company.phone. */
+  phone?: string;
+  /** Resolved from Contact.email or Company.email. */
+  email?: string;
+  /** Resolved from Company.gstin. */
+  gstin?: string;
+  /** Resolved from Company.panNumber. */
+  panNumber?: string;
   /** Resolved from Customer.ownerId -> User.name. */
   owner: string;
   notes: string;
@@ -51,7 +59,10 @@ export type Customer = {
     name: string;
     industry?: string | null;
     website?: string | null;
+    email?: string | null;
     phone?: string | null;
+    gstin?: string | null;
+    panNumber?: string | null;
     address?: string | null;
     city?: string | null;
     state?: string | null;
@@ -84,6 +95,10 @@ export type CustomerFormValues = {
   ownerId?: number | null;
   company: string;
   primaryContact: string;
+  phone?: string;
+  email?: string;
+  gstin?: string;
+  panNumber?: string;
   owner: string;
   convertedAt: string;
   notes: string;

@@ -23,7 +23,10 @@ const customerInclude = {
       name: true,
       industry: true,
       website: true,
+      email: true,
       phone: true,
+      gstin: true,
+      panNumber: true,
       address: true,
       city: true,
       state: true,
@@ -57,12 +60,29 @@ const customerInclude = {
   },
 } as const
 
+function normalizeEmail(email?: string | null) {
+  return email?.trim().toLowerCase() || null
+}
+
+function normalizePhone(phone?: string | null) {
+  return phone ? phone.replace(/\D/g, '') || null : null
+}
+
+function normalizeUpper(value?: string | null) {
+  return value?.trim().toUpperCase() || null
+}
+
 function formatCustomer(c: any) {
   const deals = c.deals || []
   const dealCount = deals.length
   const pipelineValue = deals.reduce((acc: number, d: any) => {
     return acc + (Number(d.estimatedValue) || 0)
   }, 0)
+
+  const phone = c.primaryContact?.phone || c.company?.phone || ''
+  const email = c.primaryContact?.email || c.company?.email || ''
+  const gstin = c.company?.gstin || ''
+  const panNumber = c.company?.panNumber || ''
 
   return {
     id: c.id,
@@ -72,6 +92,10 @@ function formatCustomer(c: any) {
     company: c.company?.name || '—',
     industry: c.company?.industry || 'Other',
     primaryContact: c.primaryContact?.fullName || '—',
+    phone,
+    email,
+    gstin,
+    panNumber,
     owner: c.owner?.name || 'Unassigned',
     notes: c.notes || '',
     dealCount,
@@ -143,11 +167,65 @@ async function resolveCompany(
   return undefined
 }
 
+function buildContactUpdateData(contactDetails?: {
+  email?: string | null
+  phone?: string | null
+}) {
+  const data: {
+    email?: string | null
+    normalizedEmail?: string | null
+    phone?: string | null
+    normalizedPhone?: string | null
+  } = {}
+
+  if (contactDetails?.email !== undefined) {
+    const email = normalizeEmail(contactDetails.email)
+    data.email = email
+    data.normalizedEmail = email
+  }
+
+  if (contactDetails?.phone !== undefined) {
+    const phone = contactDetails.phone?.trim() || null
+    data.phone = phone
+    data.normalizedPhone = normalizePhone(phone)
+  }
+
+  return data
+}
+
+function buildCompanyUpdateData(input: {
+  email?: string | null
+  phone?: string | null
+  gstin?: string | null
+  panNumber?: string | null
+  address?: string | null
+  city?: string | null
+  state?: string | null
+  country?: string | null
+}) {
+  const data: Record<string, string | null> = {}
+
+  if (input.email !== undefined) data.email = normalizeEmail(input.email)
+  if (input.phone !== undefined) data.phone = input.phone?.trim() || null
+  if (input.gstin !== undefined) data.gstin = normalizeUpper(input.gstin)
+  if (input.panNumber !== undefined) data.panNumber = normalizeUpper(input.panNumber)
+  if (input.address !== undefined) data.address = input.address?.trim() || null
+  if (input.city !== undefined) data.city = input.city?.trim() || null
+  if (input.state !== undefined) data.state = input.state?.trim() || null
+  if (input.country !== undefined) data.country = input.country?.trim() || null
+
+  return data
+}
+
 async function resolvePrimaryContact(
   primaryContactId?: number | null,
   primaryContactName?: string | null,
   companyId?: number | null,
+  contactDetails?: { email?: string | null; phone?: string | null },
 ): Promise<number | null | undefined> {
+  const contactData = buildContactUpdateData(contactDetails)
+  const hasContactUpdates = Object.keys(contactData).length > 0
+
   if (primaryContactName !== undefined) {
     const trimmed = primaryContactName?.trim()
     if (!trimmed || trimmed === '—' || trimmed === '-') {
@@ -156,12 +234,18 @@ async function resolvePrimaryContact(
 
     if (primaryContactId) {
       const existingById = await prisma.contact.findFirst({
-        where: { id: primaryContactId },
+        where: { id: primaryContactId, deletedAt: null },
       })
       if (
         existingById &&
         existingById.fullName.toLowerCase() === trimmed.toLowerCase()
       ) {
+        if (hasContactUpdates) {
+          await prisma.contact.update({
+            where: { id: existingById.id },
+            data: contactData,
+          })
+        }
         return existingById.id
       }
     }
@@ -174,6 +258,12 @@ async function resolvePrimaryContact(
       },
     })
     if (foundByName) {
+      if (hasContactUpdates) {
+        await prisma.contact.update({
+          where: { id: foundByName.id },
+          data: contactData,
+        })
+      }
       return foundByName.id
     }
 
@@ -181,6 +271,7 @@ async function resolvePrimaryContact(
       data: {
         fullName: trimmed,
         companyId: companyId ?? null,
+        ...contactData,
       },
     })
     return created.id
@@ -189,9 +280,15 @@ async function resolvePrimaryContact(
   if (primaryContactId !== undefined) {
     if (primaryContactId === null) return null
     const contact = await prisma.contact.findFirst({
-      where: { id: primaryContactId },
+      where: { id: primaryContactId, deletedAt: null },
     })
     if (!contact) throw new CustomerServiceError('Primary contact not found', 400)
+    if (hasContactUpdates) {
+      await prisma.contact.update({
+        where: { id: contact.id },
+        data: contactData,
+      })
+    }
     return contact.id
   }
 
@@ -200,10 +297,20 @@ async function resolvePrimaryContact(
 
 export async function createCustomer(input: CreateCustomerInput) {
   const companyId = await resolveCompany(input.companyId, input.companyName)
+
+  const companyUpdateData = buildCompanyUpdateData(input)
+  if (companyId && Object.keys(companyUpdateData).length > 0) {
+    await prisma.company.update({
+      where: { id: companyId },
+      data: companyUpdateData,
+    }).catch(() => null)
+  }
+
   const primaryContactId = await resolvePrimaryContact(
     input.primaryContactId,
     input.primaryContactName,
     companyId ?? null,
+    { email: input.email, phone: input.phone },
   )
 
   if (input.ownerId) {
@@ -224,18 +331,6 @@ export async function createCustomer(input: CreateCustomerInput) {
     include: customerInclude,
   })
 
-  if (companyId && (input.address !== undefined || input.city !== undefined || input.state !== undefined || input.country !== undefined)) {
-    await prisma.company.update({
-      where: { id: companyId },
-      data: {
-        ...(input.address !== undefined ? { address: input.address?.trim() || null } : {}),
-        ...(input.city !== undefined ? { city: input.city?.trim() || null } : {}),
-        ...(input.state !== undefined ? { state: input.state?.trim() || null } : {}),
-        ...(input.country !== undefined ? { country: input.country?.trim() || null } : {}),
-      },
-    }).catch(() => null)
-  }
-
   void logAudit({
     action: 'CREATE',
     entityType: 'CUSTOMER',
@@ -244,6 +339,10 @@ export async function createCustomer(input: CreateCustomerInput) {
       companyId: created.companyId,
       primaryContactId: created.primaryContactId,
       ownerId: created.ownerId,
+      gstin: created.company?.gstin ?? null,
+      panNumber: created.company?.panNumber ?? null,
+      phone: created.primaryContact?.phone ?? created.company?.phone ?? null,
+      email: created.primaryContact?.email ?? created.company?.email ?? null,
     },
   })
 
@@ -279,8 +378,13 @@ export async function listCustomers(input: ListCustomersInput) {
     where.OR = [
       { company: { name: { contains: term, mode: 'insensitive' } } },
       { company: { industry: { contains: term, mode: 'insensitive' } } },
+      { company: { gstin: { contains: term, mode: 'insensitive' } } },
+      { company: { panNumber: { contains: term, mode: 'insensitive' } } },
+      { company: { phone: { contains: term, mode: 'insensitive' } } },
+      { company: { email: { contains: term, mode: 'insensitive' } } },
       { primaryContact: { fullName: { contains: term, mode: 'insensitive' } } },
       { primaryContact: { email: { contains: term, mode: 'insensitive' } } },
+      { primaryContact: { phone: { contains: term, mode: 'insensitive' } } },
       { owner: { name: { contains: term, mode: 'insensitive' } } },
       { notes: { contains: term, mode: 'insensitive' } },
     ]
@@ -322,11 +426,28 @@ export async function updateCustomer(id: number, input: UpdateCustomerInput) {
   const existing = await getCustomerById(id)
 
   const resolvedCompanyId = await resolveCompany(input.companyId, input.companyName)
+  const targetCompanyId = resolvedCompanyId !== undefined ? resolvedCompanyId : existing.companyId
+
   const resolvedContactId = await resolvePrimaryContact(
     input.primaryContactId,
     input.primaryContactName,
-    resolvedCompanyId !== undefined ? (resolvedCompanyId ?? null) : undefined,
+    targetCompanyId ?? null,
+    { email: input.email, phone: input.phone },
   )
+
+  if (
+    resolvedContactId === undefined &&
+    existing.primaryContactId &&
+    (input.email !== undefined || input.phone !== undefined)
+  ) {
+    const contactData = buildContactUpdateData({ email: input.email, phone: input.phone })
+    if (Object.keys(contactData).length > 0) {
+      await prisma.contact.update({
+        where: { id: existing.primaryContactId },
+        data: contactData,
+      }).catch(() => null)
+    }
+  }
 
   if (input.ownerId !== undefined && input.ownerId !== null) {
     const owner = await prisma.user.findFirst({
@@ -352,16 +473,11 @@ export async function updateCustomer(id: number, input: UpdateCustomerInput) {
     updateData.notes = input.notes
   }
 
-  const targetCompanyId = resolvedCompanyId !== undefined ? resolvedCompanyId : existing.companyId
-  if (targetCompanyId && (input.address !== undefined || input.city !== undefined || input.state !== undefined || input.country !== undefined)) {
+  const companyUpdateData = buildCompanyUpdateData(input)
+  if (targetCompanyId && Object.keys(companyUpdateData).length > 0) {
     await prisma.company.update({
       where: { id: targetCompanyId },
-      data: {
-        ...(input.address !== undefined ? { address: input.address?.trim() || null } : {}),
-        ...(input.city !== undefined ? { city: input.city?.trim() || null } : {}),
-        ...(input.state !== undefined ? { state: input.state?.trim() || null } : {}),
-        ...(input.country !== undefined ? { country: input.country?.trim() || null } : {}),
-      },
+      data: companyUpdateData,
     }).catch(() => null)
   }
 
@@ -375,7 +491,10 @@ export async function updateCustomer(id: number, input: UpdateCustomerInput) {
     action: 'UPDATE',
     entityType: 'CUSTOMER',
     entityId: id,
-    after: updateData,
+    after: {
+      ...updateData,
+      ...companyUpdateData,
+    },
   })
 
   return formatCustomer(updated)
@@ -402,12 +521,24 @@ export async function getCustomerOptions() {
   const [companies, contacts, users] = await Promise.all([
     prisma.company.findMany({
       where: { deletedAt: null },
-      select: { id: true, name: true, industry: true },
+      select: {
+        id: true,
+        name: true,
+        industry: true,
+        email: true,
+        phone: true,
+        gstin: true,
+        panNumber: true,
+        address: true,
+        city: true,
+        state: true,
+        country: true,
+      },
       orderBy: { name: 'asc' },
     }),
     prisma.contact.findMany({
       where: { deletedAt: null },
-      select: { id: true, fullName: true, email: true, companyId: true },
+      select: { id: true, fullName: true, email: true, phone: true, companyId: true },
       orderBy: { fullName: 'asc' },
     }),
     prisma.user.findMany({

@@ -895,7 +895,10 @@ model Company {
   normalizedName String // lower-case, trimmed, no suffixes (Pvt/Ltd) -> duplicate check
   website        String?
   industry       String?
+  email          String?
   phone          String?
+  gstin          String?    @db.VarChar(30)
+  panNumber      String?    @db.VarChar(20)
   address        String?
   city           String?
   state          String?

@@ -359,15 +359,29 @@ export default function InvoiceView() {
                 {invoice.customer?.primaryContact?.fullName && (
                   <p className="text-sm text-slate-600 mt-0.5">Attn: {invoice.customer.primaryContact.fullName}</p>
                 )}
-                {invoice.customer?.primaryContact?.email && (
-                  <p className="text-sm text-slate-500 mt-0.5">{invoice.customer.primaryContact.email}</p>
+                {(invoice.customer?.primaryContact?.email || invoice.customer?.company?.email) && (
+                  <p className="text-sm text-slate-500 mt-0.5">
+                    {invoice.customer?.primaryContact?.email || invoice.customer?.company?.email}
+                  </p>
                 )}
-                {invoice.customer?.primaryContact?.phone && (
-                  <p className="text-sm text-slate-500">{invoice.customer.primaryContact.phone}</p>
+                {(invoice.customer?.primaryContact?.phone || invoice.customer?.company?.phone) && (
+                  <p className="text-sm text-slate-500">
+                    {invoice.customer?.primaryContact?.phone || invoice.customer?.company?.phone}
+                  </p>
                 )}
                 {(invoice.customer?.company?.address || invoice.customer?.company?.city) && (
                   <p className="text-xs text-slate-500 mt-1.5 leading-relaxed max-w-sm">
                     {formatBillingAddress(invoice.customer?.company)}
+                  </p>
+                )}
+                {invoice.customer?.company?.gstin && (
+                  <p className="text-xs font-semibold text-slate-600 mt-1 font-mono">
+                    GSTIN: {invoice.customer.company.gstin}
+                  </p>
+                )}
+                {invoice.customer?.company?.panNumber && (
+                  <p className="text-xs font-semibold text-slate-600 font-mono">
+                    PAN: {invoice.customer.company.panNumber}
                   </p>
                 )}
               </div>

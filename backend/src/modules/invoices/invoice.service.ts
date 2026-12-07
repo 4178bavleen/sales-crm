@@ -1185,9 +1185,11 @@ export async function generateInvoicePdf(invoiceId: number) {
       ? {
           companyName: invoice.customer.company?.name || 'Valued Customer',
           contactPerson: invoice.customer.primaryContact?.fullName || null,
-          email: invoice.customer.primaryContact?.email || null,
+          email: invoice.customer.primaryContact?.email || invoice.customer.company?.email || null,
           phone: invoice.customer.primaryContact?.phone || invoice.customer.company?.phone || null,
           address: formatBillingAddress(invoice.customer.company),
+          gstin: invoice.customer.company?.gstin || null,
+          panNumber: invoice.customer.company?.panNumber || null,
         }
       : null,
     items: invoice.items.map((i) => ({
@@ -1226,7 +1228,7 @@ export async function generateInvoicePdf(invoiceId: number) {
 
   return {
     buffer,
-    filename: `Invoice-${invoice.invoiceNumber}.pdf`,
+    filename: `Invoice-${invoice.invoiceNumber.replace(/[/\\]+/g, '-')}.pdf`,
   }
 }
 
@@ -1241,7 +1243,7 @@ export async function sendInvoiceEmail(invoiceId: number, input?: SendInvoiceEma
     orderBy: { id: 'asc' },
   })
 
-  const recipient = input?.recipientEmail || invoice.customer?.primaryContact?.email
+  const recipient = input?.recipientEmail || invoice.customer?.primaryContact?.email || invoice.customer?.company?.email
   if (!recipient || !recipient.includes('@')) {
     throw new InvoiceServiceError('A valid recipient email address is required', 400)
   }

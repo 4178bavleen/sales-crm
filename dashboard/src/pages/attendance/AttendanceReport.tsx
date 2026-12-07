@@ -259,71 +259,96 @@ export default function AttendanceReport({ employees }: AttendanceReportProps) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="relative sm:col-span-2 lg:col-span-2">
-            <Search size={16} className="absolute left-3 top-3 text-slate-400" />
-            <input
-              type="search"
-              value={filters.search ?? ""}
-              onChange={(event) => changeFilter("search", event.target.value)}
-              placeholder="Search employee..."
-              className="w-full rounded-xl border border-slate-200 py-2.5 pl-9 pr-3 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
-            />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 items-end">
+          <div className="lg:col-span-3">
+            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+              Search Employee
+            </label>
+            <div className="relative">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={filters.search ?? ""}
+                onChange={(event) => changeFilter("search", event.target.value)}
+                placeholder="Name or email..."
+                className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
+              />
+            </div>
           </div>
-          <select
-            value={filters.userId ?? ""}
-            onChange={(event) =>
-              changeFilter("userId", event.target.value ? Number(event.target.value) : undefined)
-            }
-            className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
-          >
-            <option value="">All employees</option>
-            {employees.map((employee) => (
-              <option key={employee.id} value={employee.id}>
-                {employee.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={filters.status ?? ""}
-            onChange={(event) =>
-              changeFilter("status", (event.target.value || undefined) as AttendanceStatus | undefined)
-            }
-            className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
-          >
-            <option value="">All statuses</option>
-            {ATTENDANCE_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {attendanceStatusLabel(status)}
-              </option>
-            ))}
-          </select>
-          <input
-            type="date"
-            value={filters.date ?? ""}
-            onChange={(event) => changeFilter("date", event.target.value || undefined)}
-            aria-label="Exact date"
-            className="min-w-0 rounded-xl border border-slate-200 px-3 py-2.5 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
-          />
-          <div className="flex gap-2 sm:col-span-2 lg:col-span-3">
+
+          <div className="lg:col-span-2">
+            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+              Employee
+            </label>
+            <select
+              value={filters.userId ?? ""}
+              onChange={(event) =>
+                changeFilter("userId", event.target.value ? Number(event.target.value) : undefined)
+              }
+              className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
+            >
+              <option value="">All employees</option>
+              {employees.map((employee) => (
+                <option key={employee.id} value={employee.id}>
+                  {employee.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-2">
+            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+              Status
+            </label>
+            <select
+              value={filters.status ?? ""}
+              onChange={(event) =>
+                changeFilter("status", (event.target.value || undefined) as AttendanceStatus | undefined)
+              }
+              className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
+            >
+              <option value="">All statuses</option>
+              {ATTENDANCE_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {attendanceStatusLabel(status)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-2">
+            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+              From Date
+            </label>
             <input
               type="date"
               value={filters.from ?? ""}
+              max={filters.to || undefined}
               onChange={(event) => changeFilter("from", event.target.value || undefined)}
               aria-label="From date"
-              className="min-w-0 flex-1 rounded-xl border border-slate-200 px-2.5 py-2.5 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
+              className="w-full min-w-0 rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
             />
+          </div>
+
+          <div className="lg:col-span-2">
+            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+              To Date
+            </label>
             <input
               type="date"
               value={filters.to ?? ""}
+              min={filters.from || undefined}
               onChange={(event) => changeFilter("to", event.target.value || undefined)}
               aria-label="To date"
-              className="min-w-0 flex-1 rounded-xl border border-slate-200 px-2.5 py-2.5 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
+              className="w-full min-w-0 rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
             />
+          </div>
+
+          <div className="lg:col-span-1">
             <button
               type="button"
               onClick={() => applyFilters(initialFilters)}
-              className="shrink-0 rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-500 transition hover:bg-slate-50"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 sm:text-sm"
             >
               Reset
             </button>

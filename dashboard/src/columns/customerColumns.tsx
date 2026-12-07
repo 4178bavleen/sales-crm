@@ -2,9 +2,14 @@ import {
   Building2,
   CalendarDays,
   CircleDollarSign,
+  CreditCard,
   Factory,
   Handshake,
   Layers,
+  Mail,
+  MapPin,
+  Phone,
+  Receipt,
   UserRound,
 } from "lucide-react";
 import type {
@@ -54,6 +59,48 @@ export const customerDetailFields: CustomerField[] = [
     get: customer => customer.primaryContact || "—",
   },
   {
+    label: "Phone",
+    Icon: Phone,
+    get: customer =>
+      customer.contactDetails?.phone ||
+      customer.companyDetails?.phone ||
+      customer.phone ||
+      "—",
+  },
+  {
+    label: "Email",
+    Icon: Mail,
+    get: customer =>
+      customer.contactDetails?.email ||
+      customer.companyDetails?.email ||
+      customer.email ||
+      "—",
+  },
+  {
+    label: "GSTIN",
+    Icon: Receipt,
+    get: customer => customer.companyDetails?.gstin || customer.gstin || "—",
+  },
+  {
+    label: "PAN Number",
+    Icon: CreditCard,
+    get: customer =>
+      customer.companyDetails?.panNumber || customer.panNumber || "—",
+  },
+  {
+    label: "Billing Address",
+    Icon: MapPin,
+    get: customer => {
+      const parts = [
+        customer.companyDetails?.address,
+        customer.companyDetails?.city,
+        customer.companyDetails?.state,
+        customer.companyDetails?.country,
+      ].filter(Boolean);
+      return parts.length > 0 ? parts.join(", ") : "—";
+    },
+  },
+  {
     label: "Account Owner",
     Icon: Handshake,
     get: customer => customer.owner || "—",
@@ -83,6 +130,31 @@ export const customerCsvFields: CustomerCsvField[] = [
   { label: "Company", get: customer => customer.company },
   { label: "Industry", get: customer => customer.industry },
   { label: "Primary Contact", get: customer => customer.primaryContact },
+  {
+    label: "Phone",
+    get: customer =>
+      customer.contactDetails?.phone ||
+      customer.companyDetails?.phone ||
+      customer.phone ||
+      "",
+  },
+  {
+    label: "Email",
+    get: customer =>
+      customer.contactDetails?.email ||
+      customer.companyDetails?.email ||
+      customer.email ||
+      "",
+  },
+  {
+    label: "GSTIN",
+    get: customer => customer.companyDetails?.gstin || customer.gstin || "",
+  },
+  {
+    label: "PAN",
+    get: customer =>
+      customer.companyDetails?.panNumber || customer.panNumber || "",
+  },
   { label: "Account Owner", get: customer => customer.owner },
   { label: "Deals", get: customer => String(customer.dealCount) },
   { label: "Pipeline Value", get: customer => String(customer.pipelineValue) },
@@ -135,6 +207,70 @@ export const customerColumns: CustomerColumn[] = [
       ) : (
         <span className="text-slate-400">—</span>
       ),
+  },
+  {
+    key: "phone",
+    header: "Phone",
+    className: "whitespace-nowrap text-xs font-medium text-slate-700",
+    cell: customer => {
+      const phone =
+        customer.contactDetails?.phone ||
+        customer.companyDetails?.phone ||
+        customer.phone;
+      return phone ? (
+        <span className="inline-flex items-center gap-1.5">
+          <Phone size={12} className="shrink-0 text-slate-400" />
+          {phone}
+        </span>
+      ) : (
+        <span className="text-slate-400">—</span>
+      );
+    },
+  },
+  {
+    key: "email",
+    header: "Email",
+    className: "whitespace-nowrap text-xs font-medium text-slate-700",
+    cell: customer => {
+      const email =
+        customer.contactDetails?.email ||
+        customer.companyDetails?.email ||
+        customer.email;
+      return email ? (
+        <span className="inline-flex items-center gap-1.5 max-w-[180px] truncate" title={email}>
+          <Mail size={12} className="shrink-0 text-slate-400" />
+          <span className="truncate">{email}</span>
+        </span>
+      ) : (
+        <span className="text-slate-400">—</span>
+      );
+    },
+  },
+  {
+    key: "gstin",
+    header: "GSTIN",
+    className: "whitespace-nowrap text-xs font-mono text-slate-700",
+    cell: customer => {
+      const gstin = customer.companyDetails?.gstin || customer.gstin;
+      return gstin ? (
+        <span>{gstin}</span>
+      ) : (
+        <span className="text-slate-400 font-sans">—</span>
+      );
+    },
+  },
+  {
+    key: "panNumber",
+    header: "PAN",
+    className: "whitespace-nowrap text-xs font-mono text-slate-700",
+    cell: customer => {
+      const pan = customer.companyDetails?.panNumber || customer.panNumber;
+      return pan ? (
+        <span>{pan}</span>
+      ) : (
+        <span className="text-slate-400 font-sans">—</span>
+      );
+    },
   },
   {
     key: "owner",

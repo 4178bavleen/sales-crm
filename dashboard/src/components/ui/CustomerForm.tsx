@@ -11,6 +11,10 @@ import {
   Factory,
   ShieldCheck,
   MapPin,
+  Phone,
+  Mail,
+  Receipt,
+  CreditCard,
 } from "lucide-react";
 import type { CustomerFormValues } from "../../types/customer";
 import { CUSTOMER_OWNERS } from "../../types/customer";
@@ -23,6 +27,10 @@ function today() {
 const emptyValues: CustomerFormValues = {
   company: "",
   primaryContact: "",
+  phone: "",
+  email: "",
+  gstin: "",
+  panNumber: "",
   owner: CUSTOMER_OWNERS[0] ?? "",
   convertedAt: today(),
   notes: "",
@@ -46,6 +54,10 @@ export default function CustomerForm({
         ...values,
         company: values.company === "—" ? "" : values.company,
         primaryContact: values.primaryContact === "—" ? "" : values.primaryContact,
+        phone: values.phone || "",
+        email: values.email || "",
+        gstin: values.gstin || "",
+        panNumber: values.panNumber || "",
         owner: values.owner === "Unassigned" ? "" : values.owner,
         address: values.address || "",
         city: values.city || "",
@@ -76,16 +88,57 @@ export default function CustomerForm({
   }, [onClose]);
 
   const companyInvalid = !form.company || !form.company.trim();
+  const trimmedEmail = (form.email || "").trim();
+  const emailInvalid =
+    Boolean(trimmedEmail) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail);
 
   // Find linked objects for real-time live preview
   const selectedCompanyObj = companies.find(
     (c) => c.name.toLowerCase() === (form.company || "").trim().toLowerCase()
   );
 
+  function handleCompanyChange(value: string) {
+    const matched = companies.find(
+      (c) => c.name.toLowerCase() === value.trim().toLowerCase()
+    );
+    setForm((previous) => ({
+      ...previous,
+      company: value,
+      ...(matched
+        ? {
+            gstin: previous.gstin || matched.gstin || "",
+            panNumber: previous.panNumber || matched.panNumber || "",
+            phone: previous.phone || matched.phone || "",
+            email: previous.email || matched.email || "",
+            address: previous.address || matched.address || "",
+            city: previous.city || matched.city || "",
+            state: previous.state || matched.state || "",
+            country: previous.country || matched.country || "",
+          }
+        : {}),
+    }));
+  }
+
+  function handlePrimaryContactChange(value: string) {
+    const matched = contacts.find(
+      (ct) => ct.name.toLowerCase() === value.trim().toLowerCase()
+    );
+    setForm((previous) => ({
+      ...previous,
+      primaryContact: value,
+      ...(matched
+        ? {
+            phone: previous.phone || matched.phone || "",
+            email: previous.email || matched.email || "",
+          }
+        : {}),
+    }));
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setShowErrors(true);
-    if (companyInvalid) return;
+    if (companyInvalid || emailInvalid) return;
 
     setIsSubmitting(true);
     try {
@@ -116,13 +169,17 @@ export default function CustomerForm({
         ownerId: matchedOwner?.id ?? form.ownerId ?? null,
         company: form.company.trim(),
         primaryContact: form.primaryContact.trim(),
+        phone: (form.phone || "").trim(),
+        email: (form.email || "").trim(),
+        gstin: (form.gstin || "").trim().toUpperCase(),
+        panNumber: (form.panNumber || "").trim().toUpperCase(),
         owner: form.owner.trim(),
         convertedAt: form.convertedAt || today(),
         notes: (form.notes || "").trim(),
-        address: form.address?.trim() || undefined,
-        city: form.city?.trim() || undefined,
-        state: form.state?.trim() || undefined,
-        country: form.country?.trim() || undefined,
+        address: (form.address || "").trim(),
+        city: (form.city || "").trim(),
+        state: (form.state || "").trim(),
+        country: (form.country || "").trim(),
       });
     } finally {
       setIsSubmitting(false);
@@ -189,7 +246,7 @@ export default function CustomerForm({
                     list="customer-company-list"
                     placeholder="e.g. Acme Industrial Technologies"
                     value={form.company}
-                    onChange={(e) => update("company", e.target.value)}
+                    onChange={(e) => handleCompanyChange(e.target.value)}
                     className={`w-full rounded-xl border bg-white pl-10 pr-3.5 py-2.5 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100 ${
                       showErrors && companyInvalid
                         ? "border-rose-400 bg-rose-50/20"
@@ -209,12 +266,65 @@ export default function CustomerForm({
                 )}
               </div>
 
+              {/* Tax & Compliance Row: GSTIN & PAN */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-900 mb-1.5">
+                    GST Number (GSTIN)
+                  </label>
+                  <div className="relative">
+                    <Receipt
+                      size={15}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
+                    />
+                    <input
+                      type="text"
+                      maxLength={30}
+                      placeholder="e.g. 03ABCDE1234F1Z5"
+                      value={form.gstin || ""}
+                      onChange={(e) =>
+                        update("gstin", e.target.value.toUpperCase())
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-950 placeholder:text-slate-400 placeholder:font-normal placeholder:normal-case placeholder:tracking-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                    />
+                  </div>
+                  <p className="mt-1 text-[10px] text-slate-400">
+                    15-character GST identification number (optional)
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-900 mb-1.5">
+                    PAN Number
+                  </label>
+                  <div className="relative">
+                    <CreditCard
+                      size={15}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
+                    />
+                    <input
+                      type="text"
+                      maxLength={20}
+                      placeholder="e.g. ABCDE1234F"
+                      value={form.panNumber || ""}
+                      onChange={(e) =>
+                        update("panNumber", e.target.value.toUpperCase())
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-950 placeholder:text-slate-400 placeholder:font-normal placeholder:normal-case placeholder:tracking-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                    />
+                  </div>
+                  <p className="mt-1 text-[10px] text-slate-400">
+                    10-character Permanent Account Number (optional)
+                  </p>
+                </div>
+              </div>
+
               {/* Primary Contact & Owner Row */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Primary Contact */}
                 <div>
                   <label className="block text-xs font-bold text-slate-900 mb-1.5">
-                    Account Owner
+                    Primary Contact Name
                   </label>
                   <div className="relative">
                     <UserRound
@@ -226,7 +336,7 @@ export default function CustomerForm({
                       list="customer-contact-list"
                       placeholder="e.g. Eleanor Vance"
                       value={form.primaryContact}
-                      onChange={(e) => update("primaryContact", e.target.value)}
+                      onChange={(e) => handlePrimaryContactChange(e.target.value)}
                       className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                     />
                     <datalist id="customer-contact-list">
@@ -243,7 +353,7 @@ export default function CustomerForm({
                 {/* Account Owner */}
                 <div>
                   <label className="block text-xs font-bold text-slate-900 mb-1.5">
-                    Deal Owner
+                    Account Owner
                   </label>
                   <div className="relative">
                     <Handshake
@@ -271,6 +381,65 @@ export default function CustomerForm({
                   <p className="mt-1 text-[10px] text-slate-400">
                     Internal sales rep managing the account
                   </p>
+                </div>
+              </div>
+
+              {/* Contact Details Row: Phone & Email */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-900 mb-1.5">
+                    Contact Phone
+                  </label>
+                  <div className="relative">
+                    <Phone
+                      size={15}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
+                    />
+                    <input
+                      type="tel"
+                      maxLength={30}
+                      placeholder="e.g. +91 98765 43210"
+                      value={form.phone || ""}
+                      onChange={(e) => update("phone", e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                    />
+                  </div>
+                  <p className="mt-1 text-[10px] text-slate-400">
+                    Primary phone or mobile number
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-900 mb-1.5">
+                    Contact Email
+                  </label>
+                  <div className="relative">
+                    <Mail
+                      size={15}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
+                    />
+                    <input
+                      type="email"
+                      maxLength={254}
+                      placeholder="e.g. billing@company.com"
+                      value={form.email || ""}
+                      onChange={(e) => update("email", e.target.value)}
+                      className={`w-full rounded-xl border bg-white pl-10 pr-3.5 py-2.5 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100 ${
+                        showErrors && emailInvalid
+                          ? "border-rose-400 bg-rose-50/20"
+                          : "border-slate-300"
+                      }`}
+                    />
+                  </div>
+                  {showErrors && emailInvalid ? (
+                    <p className="mt-1 text-[11px] font-bold text-rose-600">
+                      Please enter a valid email address.
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-[10px] text-slate-400">
+                      Used for invoices, proposals &amp; updates
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -381,15 +550,39 @@ export default function CustomerForm({
                   </div>
 
                   <div className="mt-4 space-y-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-slate-400 font-medium">Contact:</span>
-                      <span className="font-bold text-slate-800 truncate max-w-[130px]">
+                      <span className="font-bold text-slate-800 truncate max-w-[140px]">
                         {form.primaryContact || "Unassigned"}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-400 font-medium">Phone:</span>
+                      <span className="font-bold text-slate-800 truncate max-w-[140px]">
+                        {form.phone || "—"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-400 font-medium">Email:</span>
+                      <span className="font-bold text-slate-800 truncate max-w-[140px]">
+                        {form.email || "—"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-400 font-medium">GSTIN:</span>
+                      <span className="font-bold text-slate-800 font-mono truncate max-w-[140px]">
+                        {form.gstin || "—"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-400 font-medium">PAN:</span>
+                      <span className="font-bold text-slate-800 font-mono truncate max-w-[140px]">
+                        {form.panNumber || "—"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-slate-400 font-medium">Owner:</span>
-                      <span className="font-bold text-slate-800 truncate max-w-[130px]">
+                      <span className="font-bold text-slate-800 truncate max-w-[140px]">
                         {form.owner || "Unassigned"}
                       </span>
                     </div>

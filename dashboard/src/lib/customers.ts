@@ -18,8 +18,26 @@ export interface CustomerListResponse {
 }
 
 export interface CustomerOptionsResponse {
-  companies: Array<{ id: number; name: string; industry?: string | null }>;
-  contacts: Array<{ id: number; fullName: string; email?: string | null; companyId?: number | null }>;
+  companies: Array<{
+    id: number;
+    name: string;
+    industry?: string | null;
+    email?: string | null;
+    phone?: string | null;
+    gstin?: string | null;
+    panNumber?: string | null;
+    address?: string | null;
+    city?: string | null;
+    state?: string | null;
+    country?: string | null;
+  }>;
+  contacts: Array<{
+    id: number;
+    fullName: string;
+    email?: string | null;
+    phone?: string | null;
+    companyId?: number | null;
+  }>;
   users: Array<{ id: number; name: string; email: string }>;
 }
 
@@ -76,6 +94,10 @@ export async function createCustomer(payload: {
   ownerId?: number | null;
   convertedAt?: string;
   notes?: string;
+  phone?: string | null;
+  email?: string | null;
+  gstin?: string | null;
+  panNumber?: string | null;
   address?: string;
   city?: string;
   state?: string;
@@ -98,6 +120,10 @@ export async function updateCustomer(
     ownerId?: number | null;
     convertedAt?: string;
     notes?: string;
+    phone?: string | null;
+    email?: string | null;
+    gstin?: string | null;
+    panNumber?: string | null;
     address?: string;
     city?: string;
     state?: string;

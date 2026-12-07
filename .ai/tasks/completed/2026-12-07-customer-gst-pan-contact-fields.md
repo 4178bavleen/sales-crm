@@ -1,0 +1,26 @@
+# Completed Task — Add GST, PAN, Phone, and Email to Customer Creation & Management
+
+- **Date**: 2026-12-07
+- **Status**: COMPLETED
+- **Objective**: Capture GSTIN, PAN, contact phone, and contact email during customer creation and editing, persist them in PostgreSQL (`Company` & `Contact`), and surface them across the Customers list/detail/export and Invoice billing info.
+- **Files Modified**:
+  - `backend/prisma/schema.prisma` (added `email`, `gstin`, `panNumber` to `Company`)
+  - `backend/prisma/migrations/20261207152500_add_company_gst_pan_email/migration.sql`
+  - `backend/src/modules/customers/customer.validation.ts`
+  - `backend/src/modules/customers/customer.service.ts`
+  - `backend/src/modules/invoices/invoice.service.ts`
+  - `backend/src/modules/invoices/invoice.pdf.ts`
+  - `dashboard/src/types/customer.ts`
+  - `dashboard/src/types/customerForm.ts`
+  - `dashboard/src/types/invoice.ts`
+  - `dashboard/src/lib/customers.ts`
+  - `dashboard/src/components/ui/CustomerForm.tsx`
+  - `dashboard/src/columns/customerColumns.tsx`
+  - `dashboard/src/pages/customers/Customers.tsx`
+  - `dashboard/src/pages/invoices/InvoiceView.tsx`
+- **Verification Results**:
+  - `npx prisma migrate deploy` & `npx prisma generate` (with `PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK=1` against Neon pooler): succeeded.
+  - `cd backend && npx prisma validate && npm run build`: exited 0.
+  - `cd dashboard && npm run build`: `tsc -b && vite build` exited 0.
+  - `cd dashboard && npx oxlint` on the 8 modified dashboard files: 0 errors, 6 pre-existing warnings in `Customers.tsx` and `InvoiceView.tsx` (full-repo `npm run lint` has pre-existing errors/warnings in unrelated files).
+  - Compiled `dist/modules/customers/customer.validation.js` schema check via `node -e`: passed valid, empty, nullable update, and invalid-email rejection checks.

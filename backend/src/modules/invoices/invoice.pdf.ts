@@ -2,20 +2,56 @@ import type PDFDocumentType from 'pdfkit'
 import fs from 'fs'
 import path from 'path'
 
-// Use native dynamic import() so pdfkit resolves its ESM entry (./js/pdfkit.node.mjs)
-// and fontkit (ESM) cleanly on both Node 20 and Node 22+ without ERR_REQUIRE_ESM.
+// Use native require() first (Node 22+ / Vercel NFT), falling back to native dynamic import()
+// if an older Node 20 runtime raises ERR_REQUIRE_ESM for pdfkit/fontkit.
 const dynamicImport = new Function('specifier', 'return import(specifier)') as (
   specifier: string,
-) => Promise<{ default?: typeof PDFDocumentType }>
+) => Promise<any>
+
+let cachedPdfDocument: typeof PDFDocumentType | null = null
 
 async function loadPdfDocumentClass(): Promise<typeof PDFDocumentType> {
-  // Keep a static require reference so bundlers (e.g. Vercel NFT) trace pdfkit & fontkit dependencies,
-  // while executing native ESM import() at runtime so Node 20 does not fail with ERR_REQUIRE_ESM.
-  if (process.env.FORCE_PDFKIT_REQUIRE === '1') {
-    require('pdfkit')
+  if (cachedPdfDocument) return cachedPdfDocument
+
+  try {
+    const pdfkitMod = require('pdfkit')
+    const PDFDocument = pdfkitMod.default ?? pdfkitMod
+    const registerStdFonts = pdfkitMod.registerStdFonts ?? PDFDocument?.registerStdFonts
+    if (typeof registerStdFonts === 'function') {
+      const helvetica = require('pdfkit/standard-fonts/Helvetica')
+      const helveticaBold = require('pdfkit/standard-fonts/HelveticaBold')
+      const helveticaOblique = require('pdfkit/standard-fonts/HelveticaOblique')
+      registerStdFonts(
+        helvetica.default ?? helvetica,
+        helveticaBold.default ?? helveticaBold,
+        helveticaOblique.default ?? helveticaOblique,
+      )
+    }
+    cachedPdfDocument = PDFDocument
+    return PDFDocument
+  } catch (err: any) {
+    if (err?.code !== 'ERR_REQUIRE_ESM') {
+      throw err
+    }
   }
+
   const mod = await dynamicImport('pdfkit')
-  return mod.default ?? (mod as unknown as typeof PDFDocumentType)
+  const PDFDocument = mod.default ?? (mod as unknown as typeof PDFDocumentType)
+  const registerStdFonts = mod.registerStdFonts ?? (PDFDocument as any)?.registerStdFonts
+  if (typeof registerStdFonts === 'function') {
+    const [helvetica, helveticaBold, helveticaOblique] = await Promise.all([
+      dynamicImport('pdfkit/standard-fonts/Helvetica'),
+      dynamicImport('pdfkit/standard-fonts/HelveticaBold'),
+      dynamicImport('pdfkit/standard-fonts/HelveticaOblique'),
+    ])
+    registerStdFonts(
+      helvetica.default ?? helvetica,
+      helveticaBold.default ?? helveticaBold,
+      helveticaOblique.default ?? helveticaOblique,
+    )
+  }
+  cachedPdfDocument = PDFDocument
+  return PDFDocument
 }
 
 function resolveAssetBuffer(filename: string): Buffer | null {
@@ -228,6 +264,8 @@ interface InvoicePdfData {
     email?: string | null
     phone?: string | null
     address?: string | null
+    gstin?: string | null
+    panNumber?: string | null
   } | null
   items: Array<{
     itemName: string
@@ -423,6 +461,14 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
       if (data.customer?.address) {
         doc.font('Helvetica').fontSize(7.5).fillColor('#64748b').text(data.customer.address, leftColX, clientCursorY, { width: leftColWidth, lineGap: 1.5 })
         clientCursorY += doc.heightOfString(data.customer.address, { width: leftColWidth, lineGap: 1.5 }) + 2
+      }
+      if (data.customer?.gstin) {
+        doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#475569').text(`GSTIN: ${data.customer.gstin}`, leftColX, clientCursorY, { width: leftColWidth })
+        clientCursorY += 11
+      }
+      if (data.customer?.panNumber) {
+        doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#475569').text(`PAN: ${data.customer.panNumber}`, leftColX, clientCursorY, { width: leftColWidth })
+        clientCursorY += 11
       }
 
       // Right Column: Invoice Timeline (Matching Webview)

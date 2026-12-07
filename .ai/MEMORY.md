@@ -46,7 +46,7 @@ Internal Sales CRM & HRMS web application for managing the full sales lifecycle 
 | `backend/src/common/` | `AsyncLocalStorage` request context (`request-context.ts`), `AppError` (`AppErrors.ts`), error/logger/404 middleware, and `reminder-scheduler.service.ts` |
 | `backend/src/modules/` | Feature modules (25 directories — see Section 4) |
 | `backend/prisma/schema.prisma` | Complete PostgreSQL schema (CRM, Finance, HRMS, Offer Letters, Salary Slips, Settings, Audit) |
-| `backend/prisma/migrations/` | Versioned SQL migrations (24 migrations as of `20261203132500_add_salary_slip_company_fields`) |
+| `backend/prisma/migrations/` | Versioned SQL migrations (25 migrations as of `20261207152500_add_company_gst_pan_email`) |
 | `backend/prisma/seed/` | Seed scripts (`index.ts`, `role.seed.ts`, `permission.seed.ts`, `admin.seed.ts`, `leadSource.seed.ts`, `pipelineStage.seed.ts`, `target.seed.ts`) |
 | `dashboard/src/App.tsx` | All client routes and `RequireAuth` / `ProtectedRoute` wrappers |
 | `dashboard/src/components/layout/Sidebar.tsx` | Collapsible navigation sections and permission-filtered links |

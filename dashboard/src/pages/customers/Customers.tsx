@@ -26,6 +26,7 @@ import {
   FileCheck,
 } from "lucide-react";
 import type { Customer, CustomerFormValues } from "../../types/customer";
+import type { CustomerFormOptionItem } from "../../types/customerForm";
 import { CUSTOMER_OWNERS } from "../../types/customer";
 import {
   customerColumns,
@@ -87,8 +88,8 @@ export default function Customers() {
   const [showCreateModal, setShowCreateModal] = useState(false);
 
   // Dynamic Options from DB
-  const [companyOptions, setCompanyOptions] = useState<Array<{ id: number; name: string }>>([]);
-  const [contactOptions, setContactOptions] = useState<Array<{ id: number; name: string }>>([]);
+  const [companyOptions, setCompanyOptions] = useState<CustomerFormOptionItem[]>([]);
+  const [contactOptions, setContactOptions] = useState<CustomerFormOptionItem[]>([]);
   const [userOptions, setUserOptions] = useState<Array<{ id: number; name: string }>>([]);
 
   // Toast notifications
@@ -147,6 +148,9 @@ export default function Customers() {
           (optRes.value.contacts || []).map((c) => ({
             id: c.id,
             name: c.fullName,
+            email: c.email,
+            phone: c.phone,
+            companyId: c.companyId,
           }))
         );
         setUserOptions(optRes.value.users || []);
@@ -204,6 +208,16 @@ export default function Customers() {
           customer.company,
           customer.industry,
           customer.primaryContact,
+          customer.phone,
+          customer.email,
+          customer.gstin,
+          customer.panNumber,
+          customer.contactDetails?.phone,
+          customer.contactDetails?.email,
+          customer.companyDetails?.phone,
+          customer.companyDetails?.email,
+          customer.companyDetails?.gstin,
+          customer.companyDetails?.panNumber,
           customer.owner,
           customer.notes,
         ].some((value) => (value || "").toLowerCase().includes(query));
@@ -332,9 +346,17 @@ export default function Customers() {
       ownerId: null,
       company: "",
       primaryContact: "",
+      phone: "",
+      email: "",
+      gstin: "",
+      panNumber: "",
       owner: currentUserName || (userOptions[0]?.name ?? CUSTOMER_OWNERS[0] ?? ""),
       convertedAt: new Date().toISOString().slice(0, 10),
       notes: "",
+      address: "",
+      city: "",
+      state: "",
+      country: "",
     });
     setShowCreateModal(true);
   }
@@ -350,6 +372,10 @@ export default function Customers() {
       ownerId: customer.ownerId ?? null,
       company: customer.company === "—" ? "" : customer.company,
       primaryContact: customer.primaryContact === "—" ? "" : customer.primaryContact,
+      phone: customer.contactDetails?.phone || customer.companyDetails?.phone || customer.phone || "",
+      email: customer.contactDetails?.email || customer.companyDetails?.email || customer.email || "",
+      gstin: customer.companyDetails?.gstin || customer.gstin || "",
+      panNumber: customer.companyDetails?.panNumber || customer.panNumber || "",
       owner: customer.owner === "Unassigned" ? "" : customer.owner,
       convertedAt: customer.convertedAt
         ? customer.convertedAt.slice(0, 10)
@@ -378,6 +404,10 @@ export default function Customers() {
           ownerId: values.ownerId,
           convertedAt: values.convertedAt,
           notes: values.notes,
+          phone: values.phone ?? "",
+          email: values.email ?? "",
+          gstin: values.gstin ?? "",
+          panNumber: values.panNumber ?? "",
           address: values.address,
           city: values.city,
           state: values.state,
@@ -396,6 +426,10 @@ export default function Customers() {
           ownerId: values.ownerId,
           convertedAt: values.convertedAt,
           notes: values.notes,
+          phone: values.phone ?? "",
+          email: values.email ?? "",
+          gstin: values.gstin ?? "",
+          panNumber: values.panNumber ?? "",
           address: values.address,
           city: values.city,
           state: values.state,
@@ -687,7 +721,7 @@ export default function Customers() {
             />
             <input
               type="text"
-              placeholder="Search by company, contact, owner, or notes..."
+              placeholder="Search by company, contact, phone, email, GSTIN, PAN..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);

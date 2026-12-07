@@ -3,6 +3,17 @@ import { z } from 'zod'
 const optionalText = (max: number) =>
   z.string().trim().max(max).optional()
 
+const optionalNullableText = (max: number) =>
+  z.string().trim().max(max).nullable().optional()
+
+const optionalNullableEmail = z
+  .union([
+    z.literal(''),
+    z.string().trim().email('Please enter a valid email address').max(254),
+  ])
+  .nullable()
+  .optional()
+
 export const createCustomerSchema = z.object({
   companyId: z.number().int().positive().nullable().optional(),
   companyName: z.string().trim().max(200).nullable().optional(),
@@ -11,10 +22,14 @@ export const createCustomerSchema = z.object({
   ownerId: z.number().int().positive().nullable().optional(),
   convertedAt: z.coerce.date().optional(),
   notes: optionalText(5000),
-  address: optionalText(500),
-  city: optionalText(100),
-  state: optionalText(100),
-  country: optionalText(100),
+  phone: optionalNullableText(30),
+  email: optionalNullableEmail,
+  gstin: optionalNullableText(30),
+  panNumber: optionalNullableText(20),
+  address: optionalNullableText(500),
+  city: optionalNullableText(100),
+  state: optionalNullableText(100),
+  country: optionalNullableText(100),
 })
 
 export const updateCustomerSchema = z.object({
@@ -25,10 +40,14 @@ export const updateCustomerSchema = z.object({
   ownerId: z.number().int().positive().nullable().optional(),
   convertedAt: z.coerce.date().optional(),
   notes: z.string().trim().max(5000).nullable().optional(),
-  address: optionalText(500),
-  city: optionalText(100),
-  state: optionalText(100),
-  country: optionalText(100),
+  phone: optionalNullableText(30),
+  email: optionalNullableEmail,
+  gstin: optionalNullableText(30),
+  panNumber: optionalNullableText(20),
+  address: optionalNullableText(500),
+  city: optionalNullableText(100),
+  state: optionalNullableText(100),
+  country: optionalNullableText(100),
 }).refine(
   (data) => Object.keys(data).length > 0,
   { message: 'Provide at least one field to update' },

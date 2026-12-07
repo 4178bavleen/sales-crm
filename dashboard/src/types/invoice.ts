@@ -97,6 +97,9 @@ export interface Invoice {
       state?: string | null;
       country?: string | null;
       phone?: string | null;
+      email?: string | null;
+      gstin?: string | null;
+      panNumber?: string | null;
     } | null;
     primaryContact?: {
       id?: number;
