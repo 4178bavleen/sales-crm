@@ -2,8 +2,8 @@ import type PDFDocumentType from 'pdfkit'
 import fs from 'fs'
 import path from 'path'
 
-// Use native require() first (Node 22+ / Vercel NFT), falling back to native dynamic import()
-// if an older Node 20 runtime raises ERR_REQUIRE_ESM for pdfkit/fontkit.
+// Prefer pdfkit's self-contained CJS bundle (zero external ESM / standard-font file dependencies,
+// reliable in Vercel serverless & Node 20/22+), with package require/import fallback.
 const dynamicImport = new Function('specifier', 'return import(specifier)') as (
   specifier: string,
 ) => Promise<any>
@@ -12,6 +12,29 @@ let cachedPdfDocument: typeof PDFDocumentType | null = null
 
 async function loadPdfDocumentClass(): Promise<typeof PDFDocumentType> {
   if (cachedPdfDocument) return cachedPdfDocument
+
+  const standaloneCandidates = [
+    typeof __dirname !== 'undefined' ? path.resolve(__dirname, '../../vendor/pdfkit.standalone.js') : '',
+    path.resolve(process.cwd(), 'dist/vendor/pdfkit.standalone.js'),
+    typeof __dirname !== 'undefined' ? path.resolve(__dirname, '../../../node_modules/pdfkit/js/pdfkit.standalone.js') : '',
+    path.resolve(process.cwd(), 'node_modules/pdfkit/js/pdfkit.standalone.js'),
+    path.resolve(process.cwd(), 'backend/node_modules/pdfkit/js/pdfkit.standalone.js'),
+  ].filter(Boolean)
+
+  for (const candidate of standaloneCandidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const mod = require(candidate)
+        const PDFDocument = mod?.default ?? mod
+        if (typeof PDFDocument === 'function') {
+          cachedPdfDocument = PDFDocument
+          return PDFDocument
+        }
+      }
+    } catch {
+      // Fall through to next candidate / standard package resolution
+    }
+  }
 
   try {
     const pdfkitMod = require('pdfkit')

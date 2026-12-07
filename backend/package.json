@@ -12,6 +12,7 @@
     "dev:nodemon": "nodemon --exec tsx src/server.ts",
     "prebuild": "prisma generate",
     "build": "tsc",
+    "postbuild": "node -e \"const fs=require('fs');fs.mkdirSync('dist/vendor',{recursive:true});fs.copyFileSync('node_modules/pdfkit/js/pdfkit.standalone.js','dist/vendor/pdfkit.standalone.js');\"",
     "start": "node dist/server.js",
     "postinstall": "prisma skills sync || exit 0",
     "db:format": "prisma format",
