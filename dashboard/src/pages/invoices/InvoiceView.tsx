@@ -414,7 +414,7 @@ export default function InvoiceView() {
                 <div className="flex justify-between md:justify-end gap-6 text-slate-600">
                   <span className="font-medium text-slate-400">GST Tax Mode:</span>
                   <span className="font-semibold text-slate-800 font-mono text-xs">
-                    {invoice.taxType.replace('_', ' ')}
+                    {invoice.taxType === 'EXEMPT' ? 'Exempt / Non-GST' : invoice.taxType.replace('_', ' ')}
                   </span>
                 </div>
               </div>
@@ -511,23 +511,35 @@ export default function InvoiceView() {
                   </span>
                 </div>
 
-                {invoice.taxType === 'INTER_STATE' ? (
-                  <div className="flex justify-between md:justify-end md:gap-8 text-slate-600 py-0.5">
-                    <span>IGST (18%):</span>
-                    <span className="font-mono">{formatCurrency(invoice.taxAmount)}</span>
-                  </div>
-                ) : (
-                  <>
+                {invoice.taxType !== 'EXEMPT' && Number(invoice.taxAmount) > 0 && (() => {
+                  const taxableRates = Array.from(
+                    new Set(
+                      (invoice.items || [])
+                        .map((i) => Number(i.taxPercent) || 0)
+                        .filter((r) => r > 0)
+                    )
+                  );
+                  const singleRate = taxableRates.length === 1 ? taxableRates[0] : null;
+                  const fmtRate = (r: number) => `${Number(r.toFixed(2))}%`;
+
+                  return invoice.taxType === 'INTER_STATE' ? (
                     <div className="flex justify-between md:justify-end md:gap-8 text-slate-600 py-0.5">
-                      <span>SGST (9%):</span>
-                      <span className="font-mono">{formatCurrency(Number(invoice.taxAmount) / 2)}</span>
+                      <span>{singleRate ? `IGST (${fmtRate(singleRate)}):` : 'IGST:'}</span>
+                      <span className="font-mono">{formatCurrency(invoice.taxAmount)}</span>
                     </div>
-                    <div className="flex justify-between md:justify-end md:gap-8 text-slate-600 py-0.5">
-                      <span>CGST (9%):</span>
-                      <span className="font-mono">{formatCurrency(Number(invoice.taxAmount) / 2)}</span>
-                    </div>
-                  </>
-                )}
+                  ) : (
+                    <>
+                      <div className="flex justify-between md:justify-end md:gap-8 text-slate-600 py-0.5">
+                        <span>{singleRate ? `SGST (${fmtRate(singleRate / 2)}):` : 'SGST:'}</span>
+                        <span className="font-mono">{formatCurrency(Number(invoice.taxAmount) / 2)}</span>
+                      </div>
+                      <div className="flex justify-between md:justify-end md:gap-8 text-slate-600 py-0.5">
+                        <span>{singleRate ? `CGST (${fmtRate(singleRate / 2)}):` : 'CGST:'}</span>
+                        <span className="font-mono">{formatCurrency(Number(invoice.taxAmount) / 2)}</span>
+                      </div>
+                    </>
+                  );
+                })()}
 
                 <div className="pt-2 border-t border-slate-300 flex justify-between md:justify-end md:gap-8 items-center text-slate-900">
                   <span className="text-sm font-bold">Total Amount:</span>

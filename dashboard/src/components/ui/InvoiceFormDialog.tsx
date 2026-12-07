@@ -970,22 +970,30 @@ export default function InvoiceFormDialog({
                           </span>
                         </div>
 
-                        {taxType === 'INTER_STATE' ? (
-                          <div className="flex justify-between sm:justify-end sm:gap-6 text-slate-600 py-0.5">
-                            <span>IGST (18%):</span>
-                            <span className="font-mono">{fmtMoney(computedTotals.igst)}</span>
-                          </div>
-                        ) : (
-                          <>
+                        {taxType !== 'EXEMPT' && computedTotals.totalTax > 0 && (
+                          taxType === 'INTER_STATE' ? (
                             <div className="flex justify-between sm:justify-end sm:gap-6 text-slate-600 py-0.5">
-                              <span>SGST (9%):</span>
-                              <span className="font-mono">{fmtMoney(computedTotals.sgst)}</span>
+                              <span>
+                                IGST ({computedTotals.effectiveTaxRate.toFixed(1).replace(/\.0$/, '')}%):
+                              </span>
+                              <span className="font-mono">{fmtMoney(computedTotals.igst)}</span>
                             </div>
-                            <div className="flex justify-between sm:justify-end sm:gap-6 text-slate-600 py-0.5">
-                              <span>CGST (9%):</span>
-                              <span className="font-mono">{fmtMoney(computedTotals.cgst)}</span>
-                            </div>
-                          </>
+                          ) : (
+                            <>
+                              <div className="flex justify-between sm:justify-end sm:gap-6 text-slate-600 py-0.5">
+                                <span>
+                                  SGST ({(computedTotals.effectiveTaxRate / 2).toFixed(1).replace(/\.0$/, '')}%):
+                                </span>
+                                <span className="font-mono">{fmtMoney(computedTotals.sgst)}</span>
+                              </div>
+                              <div className="flex justify-between sm:justify-end sm:gap-6 text-slate-600 py-0.5">
+                                <span>
+                                  CGST ({(computedTotals.effectiveTaxRate / 2).toFixed(1).replace(/\.0$/, '')}%):
+                                </span>
+                                <span className="font-mono">{fmtMoney(computedTotals.cgst)}</span>
+                              </div>
+                            </>
+                          )
                         )}
 
                         <div className="pt-2 border-t border-slate-300 flex justify-between sm:justify-end sm:gap-6 items-center text-slate-900">
@@ -1724,7 +1732,7 @@ export default function InvoiceFormDialog({
                       </div>
                     )}
 
-                    {taxType === 'INTRA_STATE' && (
+                    {taxType === 'INTRA_STATE' && computedTotals.totalTax > 0 && (
                       <div className="space-y-1.5 pt-1.5 border-t border-slate-100">
                         <div className="flex justify-between text-slate-600 text-[11px]">
                           <span>
@@ -1745,7 +1753,7 @@ export default function InvoiceFormDialog({
                       </div>
                     )}
 
-                    {taxType === 'INTER_STATE' && (
+                    {taxType === 'INTER_STATE' && computedTotals.totalTax > 0 && (
                       <div className="flex justify-between text-slate-600 text-[11px] pt-1.5 border-t border-slate-100">
                         <span>
                           IGST (Integrated GST @ {computedTotals.effectiveTaxRate.toFixed(1).replace(/\.0$/, '')}%):

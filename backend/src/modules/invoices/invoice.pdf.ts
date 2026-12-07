@@ -507,7 +507,7 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
       }
       addTimelineRow('Issue Date', formatInvoiceDate(data.issueDate))
       addTimelineRow('Due Date', formatInvoiceDate(data.dueDate))
-      addTimelineRow('GST Tax Mode', data.taxType.replace('_', ' '))
+      addTimelineRow('GST Tax Mode', data.taxType === 'EXEMPT' ? 'Exempt / Non-GST' : data.taxType.replace('_', ' '))
 
       const clientSectionBottom = Math.max(clientCursorY, timeY) + 6
       doc.moveTo(40, clientSectionBottom).lineTo(555, clientSectionBottom).strokeColor('#f1f5f9').lineWidth(0.75).stroke()
@@ -655,12 +655,33 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
       addTotalLine('Sub Total:', `RS. ${data.subtotal.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 })}/-`)
       addTotalLine('Discount:', `${discPct}%`)
 
-      if (data.taxType === 'INTER_STATE') {
-        addTotalLine('IGST (18%):', `RS. ${data.taxAmount.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 })}`)
-      } else {
-        const halfTax = data.taxAmount / 2
-        addTotalLine('SGST (9%):', `RS. ${halfTax.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 })}`)
-        addTotalLine('CGST (9%):', `RS. ${halfTax.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 })}`)
+      if (data.taxType !== 'EXEMPT' && data.taxAmount > 0) {
+        const taxableRates = Array.from(
+          new Set(
+            data.items
+              .map((i) => Number(i.taxPercent) || 0)
+              .filter((r) => r > 0)
+          )
+        )
+        const singleRate = taxableRates.length === 1 ? taxableRates[0] : null
+        const fmtRate = (r: number) => `${Number(r.toFixed(2))}%`
+
+        if (data.taxType === 'INTER_STATE') {
+          addTotalLine(
+            singleRate ? `IGST (${fmtRate(singleRate)}):` : 'IGST:',
+            `RS. ${data.taxAmount.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 })}`
+          )
+        } else {
+          const halfTax = data.taxAmount / 2
+          addTotalLine(
+            singleRate ? `SGST (${fmtRate(singleRate / 2)}):` : 'SGST:',
+            `RS. ${halfTax.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 })}`
+          )
+          addTotalLine(
+            singleRate ? `CGST (${fmtRate(singleRate / 2)}):` : 'CGST:',
+            `RS. ${halfTax.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 })}`
+          )
+        }
       }
 
       // Total Amount line
