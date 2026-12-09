@@ -2,6 +2,7 @@ import { prisma } from '../../config/database.js'
 import { AppError } from '../../common/errors/AppErrors.js'
 import { logAudit } from '../audit/audit.service.js'
 import { createInAppNotification } from '../notifications/notification.service.js'
+import { generateOfferLetterPdfBuffer } from './offer-letter.pdf.js'
 import type { Prisma } from '../../generated/prisma/client.js'
 import type {
   CreateOfferLetterInput,
@@ -317,13 +318,26 @@ export async function getOfferLetterOptions() {
           isActive: true,
           joiningDate: true,
           role: { select: { id: true, name: true } },
+          phones: {
+            orderBy: [{ isPrimary: 'desc' }, { id: 'asc' }],
+            take: 1,
+            select: { dialCode: true, number: true },
+          },
           employeeProfile: {
             select: {
               employeeCode: true,
               designationTitle: true,
               officialMail: true,
               departmentId: true,
+              department: { select: { id: true, name: true } },
               designationId: true,
+              designation: { select: { id: true, name: true } },
+              managerId: true,
+              manager: { select: { id: true, name: true } },
+              salary: true,
+              shiftStart: true,
+              shiftEnd: true,
+              workLocation: true,
             },
           },
         },
@@ -347,19 +361,34 @@ export async function getOfferLetterOptions() {
     ])
 
   return {
-    employees: employees.map((u) => ({
-      id: u.id,
-      name: u.name,
-      email: u.employeeProfile?.officialMail || u.email,
-      phone: u.phone,
-      isActive: u.isActive,
-      roleName: u.role?.name ?? null,
-      joiningDate: u.joiningDate ? u.joiningDate.toISOString().slice(0, 10) : null,
-      employeeCode: u.employeeProfile?.employeeCode ?? null,
-      designationTitle: u.employeeProfile?.designationTitle ?? null,
-      departmentId: u.employeeProfile?.departmentId ?? null,
-      designationId: u.employeeProfile?.designationId ?? null,
-    })),
+    employees: employees.map((u) => {
+      const fallbackPhone = u.phones?.[0]
+        ? `${u.phones[0].dialCode}${u.phones[0].number}`
+        : null
+      return {
+        id: u.id,
+        name: u.name,
+        email: u.employeeProfile?.officialMail || u.email,
+        phone: u.phone || fallbackPhone,
+        isActive: u.isActive,
+        roleName: u.role?.name ?? null,
+        joiningDate: u.joiningDate ? u.joiningDate.toISOString().slice(0, 10) : null,
+        employeeCode: u.employeeProfile?.employeeCode ?? null,
+        designationTitle:
+          u.employeeProfile?.designationTitle ??
+          u.employeeProfile?.designation?.name ??
+          null,
+        departmentId: u.employeeProfile?.departmentId ?? null,
+        departmentName: u.employeeProfile?.department?.name ?? null,
+        designationId: u.employeeProfile?.designationId ?? null,
+        managerId: u.employeeProfile?.managerId ?? null,
+        managerName: u.employeeProfile?.manager?.name ?? null,
+        salary: u.employeeProfile?.salary != null ? Number(u.employeeProfile.salary) : null,
+        shiftStart: u.employeeProfile?.shiftStart ?? null,
+        shiftEnd: u.employeeProfile?.shiftEnd ?? null,
+        workLocation: u.employeeProfile?.workLocation ?? null,
+      }
+    }),
     departments,
     designations,
     roles,
@@ -589,7 +618,7 @@ export async function createOfferLetter(input: CreateOfferLetterInput, actorId: 
     })
 
     return letter
-  })
+  }, { timeout: 20000, maxWait: 10000 })
 
   await logAudit({
     actorId,
@@ -791,7 +820,7 @@ export async function updateOfferLetter(
     })
 
     return record
-  })
+  }, { timeout: 20000, maxWait: 10000 })
 
   await logAudit({
     actorId,
@@ -809,6 +838,21 @@ export async function updateOfferLetter(
       designation: updated.designation,
     },
   })
+
+  if (updated.employeeId && statusChanged && nextStatus === 'ISSUED') {
+    try {
+      await createInAppNotification({
+        userId: updated.employeeId,
+        type: 'OFFER_LETTER_ISSUED',
+        title: `Offer Letter Issued (${updated.referenceNumber})`,
+        body: `Your ${updated.letterType.replace('_', ' ').toLowerCase()} letter for ${updated.designation} has been issued.`,
+        entityType: 'offer_letter',
+        entityId: updated.id,
+      })
+    } catch {
+      // ignore notification delivery errors
+    }
+  }
 
   return serializeOfferLetter(updated)
 }
@@ -1021,4 +1065,9 @@ export async function deleteOfferLetter(id: number, actorId: number) {
   })
 
   return { id, deleted: true }
+}
+
+export async function generateOfferLetterPdf(id: number) {
+  const offerLetter = await getOfferLetterById(id)
+  return generateOfferLetterPdfBuffer(offerLetter)
 }

@@ -1,13 +1,26 @@
 ﻿import { request, ApiError } from './api'
 import { ENDPOINTS, apiUrl } from './endpoints'
 import { getSession } from './auth'
-import type { EmployeeDetailUser } from '../types/employeeDetail'
+import type { EmployeeDetailOptions, EmployeeDetailUser } from '../types/employeeDetail'
 
 function token() { return getSession()?.token }
 const base = (id: number) => `${ENDPOINTS.users.list}/${id}/details`
 
+export async function fetchEmployeeDetailOptions(): Promise<EmployeeDetailOptions> {
+  return request<EmployeeDetailOptions>(`${ENDPOINTS.users.list}/details/options`, { token: token() })
+}
+
 export async function fetchEmployeeDetail(id: number): Promise<EmployeeDetailUser> {
   const data = await request<{ user: EmployeeDetailUser }>(base(id), { token: token() })
+  return data.user
+}
+
+export async function createEmployeeWithDetails(body: Record<string, unknown>): Promise<EmployeeDetailUser> {
+  const data = await request<{ user: EmployeeDetailUser }>(`${ENDPOINTS.users.list}/details`, {
+    method: 'POST',
+    body,
+    token: token(),
+  })
   return data.user
 }
 

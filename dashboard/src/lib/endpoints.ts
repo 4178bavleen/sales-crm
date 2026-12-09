@@ -256,6 +256,7 @@ export const ENDPOINTS = {
     options: "/offer-letters/options",
     stats: "/offer-letters/stats",
     byId: (id: number) => `/offer-letters/${id}`,
+    pdf: (id: number) => `/offer-letters/${id}/pdf`,
     create: "/offer-letters",
     update: (id: number) => `/offer-letters/${id}`,
     status: (id: number) => `/offer-letters/${id}/status`,
@@ -274,6 +275,21 @@ export const ENDPOINTS = {
     status: (id: number) => `/salary-slips/${id}/status`,
     duplicate: (id: number) => `/salary-slips/${id}/duplicate`,
     delete: (id: number) => `/salary-slips/${id}`,
+  },
+
+  employeeDocuments: {
+    list: "/employee-documents",
+    options: "/employee-documents/options",
+    summary: "/employee-documents/summary",
+    checklist: "/employee-documents/checklist",
+    requirements: "/employee-documents/requirements",
+    requirementById: (id: number) => `/employee-documents/requirements/${id}`,
+    create: "/employee-documents",
+    update: (id: number) => `/employee-documents/${id}`,
+    verify: (id: number) => `/employee-documents/${id}/verify`,
+    file: (id: number, inline = false) =>
+      `/employee-documents/${id}/file${inline ? "?inline=true" : ""}`,
+    delete: (id: number) => `/employee-documents/${id}`,
   },
 
 } as const;

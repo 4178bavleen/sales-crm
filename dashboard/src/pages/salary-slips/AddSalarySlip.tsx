@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -79,18 +79,23 @@ export default function AddSalarySlip() {
   const [syncingAttendance, setSyncingAttendance] = useState(false);
   const [saving, setSaving] = useState(false);
   const [customDesignationMode, setCustomDesignationMode] = useState(false);
+  const [customDepartmentMode, setCustomDepartmentMode] = useState(false);
 
   const [showLetterheadEdit, setShowLetterheadEdit] = useState(false);
   const [previewZoom, setPreviewZoom] = useState<85 | 95 | 100>(95);
+  const justSavedIdRef = useRef<string | null>(null);
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(
     null,
   );
 
   const showToast = useCallback((type: "success" | "error", message: string) => {
     setToast({ type, message });
-    window.setTimeout(() => {
-      setToast((prev) => (prev?.message === message ? null : prev));
-    }, 3500);
+    window.setTimeout(
+      () => {
+        setToast((prev) => (prev?.message === message ? null : prev));
+      },
+      type === "error" ? 6000 : 3500,
+    );
   }, []);
 
   const syncAttendanceDays = useCallback(
@@ -115,6 +120,8 @@ export default function AddSalarySlip() {
 
   const applyEmployeeSnapshot = useCallback(
     async (emp: SalarySlipEmployeeOption, month: number, year: number, updateSalaryItems: boolean) => {
+      setCustomDesignationMode(false);
+      setCustomDepartmentMode(false);
       setSlip((prev) => {
         const nextItems =
           updateSalaryItems && emp.salary && emp.salary > 0
@@ -134,7 +141,7 @@ export default function AddSalarySlip() {
           designationId: emp.designationId ?? null,
           designation:
             emp.designationTitle ||
-            (emp.roleName ? roleLabel(emp.roleName) : prev.designation),
+            (emp.roleName ? roleLabel(emp.roleName) : ""),
           joiningDate: emp.joiningDate ? emp.joiningDate.slice(0, 10) : "",
           panNumber: emp.panNumber || "",
           bankName: emp.bankName || "",
@@ -153,6 +160,11 @@ export default function AddSalarySlip() {
   );
 
   useEffect(() => {
+    if (editId && justSavedIdRef.current === editId) {
+      justSavedIdRef.current = null;
+      return;
+    }
+
     let active = true;
     async function load() {
       setLoadingInitial(true);
@@ -370,6 +382,7 @@ export default function AddSalarySlip() {
       if (goToList) {
         navigate("/salary-slips");
       } else if (!editId && saved.id) {
+        justSavedIdRef.current = String(saved.id);
         navigate(`/salary-slips/${saved.id}/edit`, { replace: true });
       }
     } catch (err) {
@@ -377,6 +390,7 @@ export default function AddSalarySlip() {
         "error",
         err instanceof Error ? err.message : "Failed to save salary slip.",
       );
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setSaving(false);
     }
@@ -400,6 +414,11 @@ export default function AddSalarySlip() {
   const isCustomDesignation =
     customDesignationMode ||
     (Boolean(slip.designation) && !designationOptions.includes(slip.designation));
+
+  const isCustomDepartment =
+    customDepartmentMode ||
+    (Boolean(slip.departmentName) &&
+      !(slip.departmentId != null && departments.some((d) => d.id === slip.departmentId)));
 
   const yearChoices = [INITIAL_YEAR - 1, INITIAL_YEAR, INITIAL_YEAR + 1];
 
@@ -513,10 +532,14 @@ export default function AddSalarySlip() {
       </div>
 
       {/* Main Split Workspace */}
-      {loadingInitial && editId ? (
+      {loadingInitial && (editId || employeeIdParam) ? (
         <div className="bg-white rounded-2xl border border-slate-200 py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
           <Loader2 className="w-7 h-7 animate-spin text-[#1d61e7]" />
-          <p className="text-xs font-semibold">Loading salary slip from database...</p>
+          <p className="text-xs font-semibold">
+            {editId
+              ? "Loading salary slip from database..."
+              : "Fetching employee details..."}
+          </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
@@ -646,6 +669,17 @@ export default function AddSalarySlip() {
                 </div>
 
                 <div>
+                  <label className={labelCls}>Employee Email</label>
+                  <input
+                    type="email"
+                    value={slip.employeeEmail}
+                    onChange={(e) => updateField("employeeEmail", e.target.value)}
+                    placeholder="employee@company.com"
+                    className={inputCls}
+                  />
+                </div>
+
+                <div>
                   <label className={labelCls}>Employee Code</label>
                   <input
                     type="text"
@@ -677,18 +711,35 @@ export default function AddSalarySlip() {
                   />
                 </div>
 
-                <div>
+                <div className="sm:col-span-2 space-y-2">
                   <label className={labelCls}>Department</label>
                   <select
-                    value={slip.departmentId ?? ""}
+                    value={isCustomDepartment ? "__CUSTOM__" : (slip.departmentId ?? "")}
                     onChange={(e) => {
-                      const val = e.target.value ? Number(e.target.value) : null;
-                      const dept = departments.find((d) => d.id === val);
-                      setSlip((prev) => ({
-                        ...prev,
-                        departmentId: val,
-                        departmentName: dept?.name || prev.departmentName,
-                      }));
+                      const raw = e.target.value;
+                      if (raw === "__CUSTOM__") {
+                        setCustomDepartmentMode(true);
+                        setSlip((prev) => ({
+                          ...prev,
+                          departmentId: null,
+                        }));
+                      } else if (!raw) {
+                        setCustomDepartmentMode(false);
+                        setSlip((prev) => ({
+                          ...prev,
+                          departmentId: null,
+                          departmentName: "",
+                        }));
+                      } else {
+                        setCustomDepartmentMode(false);
+                        const val = Number(raw);
+                        const dept = departments.find((d) => d.id === val);
+                        setSlip((prev) => ({
+                          ...prev,
+                          departmentId: val,
+                          departmentName: dept?.name || "",
+                        }));
+                      }
                     }}
                     className={inputCls}
                   >
@@ -698,7 +749,23 @@ export default function AddSalarySlip() {
                         {d.name}
                       </option>
                     ))}
+                    <option value="__CUSTOM__">Other / Custom Department...</option>
                   </select>
+                  {isCustomDepartment && (
+                    <input
+                      type="text"
+                      value={slip.departmentName}
+                      onChange={(e) =>
+                        setSlip((prev) => ({
+                          ...prev,
+                          departmentId: null,
+                          departmentName: e.target.value,
+                        }))
+                      }
+                      placeholder="Enter department name"
+                      className={inputCls}
+                    />
+                  )}
                 </div>
 
                 <div className="sm:col-span-2 space-y-2">

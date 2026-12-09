@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import {
   Briefcase,
   Copy,
+  Download,
   Edit3,
   Eye,
   FileText,
@@ -28,6 +29,7 @@ import {
   OFFER_STATUS_CONFIG,
   OFFER_TYPE_CONFIG,
   deleteOfferLetterApi,
+  downloadOfferLetterPdf,
   duplicateOfferLetterApi,
   fetchOfferLetterOptions,
   fetchOfferLetterStats,
@@ -88,6 +90,7 @@ export default function OfferLetters() {
   const [serverStats, setServerStats] = useState<OfferLetterStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<number | string | null>(null);
 
   const [typeFilter, setTypeFilter] = useState<"ALL" | OfferLetterCategory>("ALL");
   const [statusFilter, setStatusFilter] = useState<"ALL" | OfferLetterStatus>("ALL");
@@ -206,6 +209,22 @@ export default function OfferLetters() {
     window.setTimeout(() => {
       window.print();
     }, 80);
+  };
+
+  const handleDownloadPdf = async (record: OfferLetterData) => {
+    const id = Number(record.id);
+    if (!Number.isFinite(id)) return;
+    setDownloadingId(record.id);
+    try {
+      await downloadOfferLetterPdf(id, record.referenceNumber, record.candidateName);
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Failed to download offer letter PDF.",
+      );
+    } finally {
+      setDownloadingId(null);
+    }
   };
 
   const getLettersForEmployee = useCallback(
@@ -644,9 +663,22 @@ export default function OfferLetters() {
                                         )}
                                         <button
                                           type="button"
+                                          disabled={downloadingId === latest.id}
+                                          onClick={() => void handleDownloadPdf(latest)}
+                                          className="p-1 rounded-md text-slate-400 hover:text-[#1d61e7] hover:bg-blue-50 transition cursor-pointer disabled:opacity-50"
+                                          title="Download PDF"
+                                        >
+                                          {downloadingId === latest.id ? (
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                          ) : (
+                                            <Download className="w-3.5 h-3.5" />
+                                          )}
+                                        </button>
+                                        <button
+                                          type="button"
                                           onClick={() => handlePrintRecord(latest)}
                                           className="p-1 rounded-md text-slate-400 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
-                                          title="Print / PDF"
+                                          title="Print"
                                         >
                                           <Printer className="w-3.5 h-3.5" />
                                         </button>
@@ -859,9 +891,22 @@ export default function OfferLetters() {
                                 )}
                                 <button
                                   type="button"
+                                  disabled={downloadingId === item.id}
+                                  onClick={() => void handleDownloadPdf(item)}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-[#1d61e7] hover:bg-blue-50 transition cursor-pointer disabled:opacity-50"
+                                  title="Download PDF"
+                                >
+                                  {downloadingId === item.id ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  ) : (
+                                    <Download className="w-4 h-4" />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => handlePrintRecord(item)}
                                   className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
-                                  title="Print / PDF"
+                                  title="Print"
                                 >
                                   <Printer className="w-4 h-4" />
                                 </button>
@@ -931,11 +976,24 @@ export default function OfferLetters() {
                 )}
                 <button
                   type="button"
+                  disabled={downloadingId === previewLetter.id}
+                  onClick={() => void handleDownloadPdf(previewLetter)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-[#1d61e7] hover:bg-blue-100 cursor-pointer disabled:opacity-60"
+                >
+                  {downloadingId === previewLetter.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  Download PDF
+                </button>
+                <button
+                  type="button"
                   onClick={() => handlePrintRecord(previewLetter)}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d61e7] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1752c8] cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  Print / PDF
+                  Print
                 </button>
                 <button
                   type="button"

@@ -668,7 +668,7 @@ export async function createSalarySlip(input: CreateSalarySlipInput, actorId: nu
     })
 
     return slip
-  })
+  }, { timeout: 20000, maxWait: 10000 })
 
   await logAudit({
     actorId,
@@ -871,7 +871,7 @@ export async function updateSalarySlip(
       },
       include: salarySlipInclude,
     })
-  })
+  }, { timeout: 20000, maxWait: 10000 })
 
   await logAudit({
     actorId,
@@ -889,6 +889,25 @@ export async function updateSalarySlip(
       netPay: Number(updated.netPay),
     },
   })
+
+  if (
+    updated.employeeId &&
+    statusChanged &&
+    (nextStatus === 'ISSUED' || nextStatus === 'PAID')
+  ) {
+    try {
+      await createInAppNotification({
+        userId: updated.employeeId,
+        type: 'SALARY_SLIP_ISSUED',
+        title: `Salary Slip ${nextStatus === 'PAID' ? 'Paid' : 'Issued'} (${updated.slipNumber})`,
+        body: `Your salary slip for ${String(updated.payMonth).padStart(2, '0')}/${updated.payYear} (Net Pay: ${updated.currency} ${Number(updated.netPay).toLocaleString('en-IN')}) is ready.`,
+        entityType: 'salary_slip',
+        entityId: updated.id,
+      })
+    } catch {
+      // ignore notification delivery errors
+    }
+  }
 
   return serializeSalarySlip(updated)
 }

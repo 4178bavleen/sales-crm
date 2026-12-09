@@ -1,6 +1,6 @@
 import { request } from "./api";
 import { getSession } from "./auth";
-import { ENDPOINTS } from "./endpoints";
+import { apiUrl, ENDPOINTS } from "./endpoints";
 import { roleLabel, roleNames } from "./users";
 import type {
   EmployeeOption,
@@ -748,6 +748,53 @@ export async function deleteOfferLetterApi(id: number): Promise<void> {
     method: "DELETE",
     token,
   });
+}
+
+function buildFallbackPdfFilename(referenceNumber?: string, candidateName?: string): string {
+  const ref = (referenceNumber || "Offer-Letter")
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const candidate = (candidateName || "")
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `Offer-Letter-${ref}${candidate ? `-${candidate}` : ""}.pdf`.replace(/-+/g, "-");
+}
+
+export async function downloadOfferLetterPdf(
+  id: number,
+  referenceNumber?: string,
+  candidateName?: string,
+): Promise<void> {
+  const token = getAuthToken();
+  const response = await fetch(apiUrl(ENDPOINTS.offerLetters.pdf(id)), {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (!response.ok) {
+    let message = "Failed to download offer letter PDF.";
+    try {
+      const payload = (await response.json()) as { message?: string };
+      if (payload?.message) message = payload.message;
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(message);
+  }
+
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const filename = match?.[1] || buildFallbackPdfFilename(referenceNumber, candidateName);
+
+  const blob = await response.blob();
+  const blobUrl = window.URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.URL.revokeObjectURL(blobUrl);
 }
 
 export function extractDesignationLabels(

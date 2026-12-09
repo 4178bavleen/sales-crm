@@ -44,9 +44,9 @@ Internal Sales CRM & HRMS web application for managing the full sales lifecycle 
 | `backend/src/config/env.ts` | Zod-validated environment variables (`NODE_ENV`, `PORT`, `DATABASE_URL`, `FRONTEND_URL`, `JWT_SECRET`) |
 | `backend/src/config/database.ts` | Shared `PrismaClient` instance using `@prisma/adapter-pg` |
 | `backend/src/common/` | `AsyncLocalStorage` request context (`request-context.ts`), `AppError` (`AppErrors.ts`), error/logger/404 middleware, and `reminder-scheduler.service.ts` |
-| `backend/src/modules/` | Feature modules (25 directories — see Section 4) |
+| `backend/src/modules/` | Feature modules (26 directories — see Section 4) |
 | `backend/prisma/schema.prisma` | Complete PostgreSQL schema (CRM, Finance, HRMS, Offer Letters, Salary Slips, Settings, Audit) |
-| `backend/prisma/migrations/` | Versioned SQL migrations (25 migrations as of `20261207152500_add_company_gst_pan_email`) |
+| `backend/prisma/migrations/` | Versioned SQL migrations (27 migrations as of `20261209133000_add_employee_document_requirements`) |
 | `backend/prisma/seed/` | Seed scripts (`index.ts`, `role.seed.ts`, `permission.seed.ts`, `admin.seed.ts`, `leadSource.seed.ts`, `pipelineStage.seed.ts`, `target.seed.ts`) |
 | `dashboard/src/App.tsx` | All client routes and `RequireAuth` / `ProtectedRoute` wrappers |
 | `dashboard/src/components/layout/Sidebar.tsx` | Collapsible navigation sections and permission-filtered links |
@@ -55,7 +55,7 @@ Internal Sales CRM & HRMS web application for managing the full sales lifecycle 
 | `dashboard/src/lib/api.ts` | Fetch wrapper (`request<T>`) and `ApiError` |
 | `dashboard/src/lib/auth.ts` | Session storage (`localStorage` key `salesflow.session`) and `useSyncExternalStore` subscription |
 | `dashboard/src/lib/search.ts` | Global search (`SYSTEM_PAGES` + cross-module queries) |
-| `dashboard/src/pages/` | Feature page directories (28 directories) |
+| `dashboard/src/pages/` | Feature page directories (29 directories) |
 | `docs/PROJECT_FLOW.md` | Older user/developer guide (note: some sections predate newer modules; verify against code) |
 
 ## 4. Application Modules
@@ -64,18 +64,19 @@ Backend modules under `backend/src/modules/`:
 - **Access & Users**: `auth`, `permission`, `users` (`user.routes.ts` + `user-detail.routes.ts`), `audit`
 - **Sales & CRM**: `leads`, `contacts`, `customers`, `deals`, `products-services`, `proposals`, `tasks`, `activities`, `meetings`, `targets`, `reports`, `documents`
 - **Finance**: `invoices`, `expenses`
-- **HRMS, Offer Letters & Salary Slips**: `attendance`, `leaves`, `offer-letters`, `salary-slips`
+- **HRMS, Offer Letters & Salary Slips**: `attendance`, `leaves`, `employee-documents`, `offer-letters`, `salary-slips`
 - **Messaging & Integrations**: `notifications`, `email`, `whatsapp`, `facebook`
 
 Frontend page folders under `dashboard/src/pages/`:
-- `login`, `dashboard`, `leads`, `follow-ups`, `daily-calls`, `tasks`, `meetings`, `calendar`, `contacts`, `customers`, `deals`, `products-services`, `proposals`, `targets`, `reports`, `documents`, `invoices`, `expenses`, `attendance`, `leaves`, `offer-letters`, `salary-slips`, `users`, `permissions`, `audit-logs`, `notifications`, `settings`, `profile`.
+- `login`, `dashboard`, `leads`, `follow-ups`, `daily-calls`, `tasks`, `meetings`, `calendar`, `contacts`, `customers`, `deals`, `products-services`, `proposals`, `targets`, `reports`, `documents`, `invoices`, `expenses`, `attendance`, `leaves`, `employee-documents`, `offer-letters`, `salary-slips`, `users`, `permissions`, `audit-logs`, `notifications`, `settings`, `profile`.
 
 ## 5. Database & Data Modeling Patterns
 
 - **Employees**: There is **no standalone `Employee` table**. Employees are stored in `User` (`users`) paired 1-to-1 with `EmployeeProfile` (`employee_profiles`), plus `EmployeePhone` (`employee_phones`), `HrDepartment` (`hr_departments`), `HrDesignation` (`hr_designations`), `Attendance` (`hr_attendance`), `LeaveRequest` (`hr_leave_requests`), `LeaveTypePolicy` (`leave_type_policies`), `PayrollRecord` (`hr_payroll_records`), and `EmployeeDocument` (`hr_employee_documents`).
 - **Offer Letters**: Normalized across `OfferLetter` (`offer_letters`), `OfferLetterClause` (`offer_letter_clauses`), and `OfferLetterStatusHistory` (`offer_letter_status_history`), linked to `User`, `HrDepartment`, and `HrDesignation`.
 - **Salary Slips**: Normalized across `SalarySlip` (`salary_slips`), `SalarySlipItem` (`salary_slip_items`), and `SalarySlipStatusHistory` (`salary_slip_status_history`), linked to `User`, `HrDepartment`, and `HrDesignation`.
-- **Soft Deletes**: Core entities (`User`, `Company`, `Contact`, `Customer`, `Lead`, `Deal`, `Document`, `Proposal`, `FinancialTransaction`, `Invoice`, `OfferLetter`, `SalarySlip`) use `deletedAt DateTime?` and queries must filter `deletedAt: null`.
+- **Employee Documents**: Stored in `EmployeeDocument` (`hr_employee_documents`) with PostgreSQL binary persistence (`fileData Bytes?`, max 10 MB) and optional `filePath` fallback so uploads persist across Vercel serverless cold starts as well as VPS deployments, plus `EmployeeDocumentVerificationStatus` (`PENDING`, `VERIFIED`, `REJECTED`). Required/requested document lists are configured by Admin in `EmployeeDocumentRequirement` (`hr_employee_document_requirements`) and surfaced on both the Admin checklist and Employee Self-Service portal.
+- **Soft Deletes**: Core CRM/finance/HR-document entities (`Company`, `Contact`, `Customer`, `Lead`, `Deal`, `Document`, `Proposal`, `FinancialTransaction`, `Invoice`, `OfferLetter`, `SalarySlip`) use `deletedAt DateTime?` and queries filter `deletedAt: null`. `User` also keeps a `deletedAt DateTime?` column for legacy filtering, while `deleteUser()` (`backend/src/modules/users/user.service.ts`) performs a hard delete (cascading HR tables and reassigning required CRM foreign keys to the deleting admin).
 - **Audit Logging**: `logAudit(...)` in `backend/src/modules/audit/audit.service.ts` appends `AuditLog` rows using actor/IP from `request-context.ts`.
 
 ## 6. Authentication & Authorization Approach
@@ -83,7 +84,7 @@ Frontend page folders under `dashboard/src/pages/`:
 - **Authentication**: `POST /api/v1/auth/login` verifies `bcryptjs` hash and issues a 7-hour JWT (`{ sub: String(user.id) }`) signed with `JWT_SECRET`. `authenticateToken` (`backend/src/modules/auth/auth.middleware.ts`) verifies the `Bearer` token, loads live user/role/permissions via `getUserProfile(userId)`, attaches `req.user`, and sets `actorId` in request context.
 - **Authorization (RBAC)**: Roles (`ADMIN`, `SALES_MANAGER`, `SALES_EMPLOYEE`, `REPORT_VIEWER`) map to `Permission` codes via `RolePermission`.
   - Backend uses `requirePermission(code)` / `requireAnyPermission(...codes)` in `backend/src/modules/permission/permission.middleware.ts`.
-  - Several newer modules (`attendance`, `documents`, `expenses`, `invoices`, `leaves`, `proposals`, `offer-letters`, `salary-slips`) also run idempotent `ensure*Permissions()` helpers on router load.
+  - Several newer modules (`attendance`, `documents`, `employee-documents`, `expenses`, `invoices`, `leaves`, `proposals`, `offer-letters`, `salary-slips`) also run idempotent `ensure*Permissions()` helpers on router load.
   - Frontend uses `hasPermission(permission, adminOnly)` in `ProtectedRoute.tsx` (`ADMIN` bypasses non-admin checks on frontend; backend enforces DB-backed permissions).
 
 ## 7. Critical Implementation Patterns & Invariants

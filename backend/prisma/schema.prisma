@@ -306,6 +306,9 @@ model User {
   hrApprovedLeaves      LeaveRequest[]         @relation("HRLeaveApprover")
   hrPayrollRecords         PayrollRecord[]            @relation("HRPayroll")
   hrDocuments              EmployeeDocument[]         @relation("HRDocument")
+  verifiedEmployeeDocs     EmployeeDocument[]         @relation("EmployeeDocumentVerifier")
+  uploadedEmployeeDocs     EmployeeDocument[]         @relation("EmployeeDocumentUploader")
+  createdDocRequirements   EmployeeDocumentRequirement[] @relation("EmployeeDocReqCreator")
   offerLetters             OfferLetter[]              @relation("OfferEmployee")
   managedOfferLetters      OfferLetter[]              @relation("OfferReportingManager")
   createdOfferLetters      OfferLetter[]              @relation("OfferCreatedBy")
@@ -531,21 +534,60 @@ model PayrollRecord {
   @@map("hr_payroll_records")
 }
 
-model EmployeeDocument {
-  id          Int       @id @default(autoincrement())
-  userId      Int
-  type        String
-  name        String?
-  filePath    String?
-  issuedAt    DateTime? @db.Date
-  expiresAt   DateTime? @db.Date
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+enum EmployeeDocumentVerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
 
-  user User @relation("HRDocument", fields: [userId], references: [id], onDelete: Cascade)
+model EmployeeDocument {
+  id                 Int                                  @id @default(autoincrement())
+  userId             Int
+  type               String
+  name               String?
+  documentNumber     String?
+  filePath           String?
+  fileName           String?
+  mimeType           String?
+  fileSize           Int?
+  fileData           Bytes?
+  issuedAt           DateTime?                            @db.Date
+  expiresAt          DateTime?                            @db.Date
+  verificationStatus EmployeeDocumentVerificationStatus @default(PENDING)
+  verifiedById       Int?
+  verifiedAt         DateTime?
+  rejectionReason    String?
+  notes              String?
+  uploadedById       Int?
+  createdAt          DateTime                             @default(now())
+  updatedAt          DateTime                             @updatedAt
+
+  user       User  @relation("HRDocument", fields: [userId], references: [id], onDelete: Cascade)
+  verifiedBy User? @relation("EmployeeDocumentVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  uploadedBy User? @relation("EmployeeDocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
 
   @@index([userId])
+  @@index([userId, type])
+  @@index([verificationStatus])
   @@map("hr_employee_documents")
+}
+
+model EmployeeDocumentRequirement {
+  id          Int      @id @default(autoincrement())
+  name        String
+  code        String   @unique
+  description String?
+  isMandatory Boolean  @default(true)
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdById Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  createdBy User? @relation("EmployeeDocReqCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([isActive, sortOrder])
+  @@map("hr_employee_document_requirements")
 }
 
 enum OfferLetterType {

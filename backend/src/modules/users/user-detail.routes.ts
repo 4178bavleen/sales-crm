@@ -2,7 +2,9 @@
 import { authenticateToken } from '../auth/auth.middleware.js'
 import { requireAdmin } from './user.middleware.js'
 import {
+  createEmployeeWithDetailsHandler,
   getUserDetailHandler,
+  getUserDetailOptionsHandler,
   updateBankDetailsHandler,
   updateCompanyDetailsHandler,
   updatePersonalDetailsHandler,
@@ -14,6 +16,8 @@ import {
 const router = Router()
 router.use(authenticateToken, requireAdmin)
 
+router.get('/details/options', getUserDetailOptionsHandler)
+router.post('/details', createEmployeeWithDetailsHandler)
 router.get('/:id/details', getUserDetailHandler)
 router.put('/:id/details/personal', updatePersonalDetailsHandler)
 router.put('/:id/details/bank', updateBankDetailsHandler)

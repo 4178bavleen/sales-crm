@@ -1,7 +1,17 @@
 ﻿export type EmployeeProfileDetails = {
   id: number;
   employeeCode?: string | null;
+  departmentId?: number | null;
+  department?: { id: number; name: string } | null;
+  designationId?: number | null;
+  designation?: { id: number; name: string } | null;
   designationTitle?: string | null;
+  managerId?: number | null;
+  manager?: { id: number; name: string; email: string } | null;
+  salary?: number | null;
+  shiftStart?: string | null;
+  shiftEnd?: string | null;
+  workLocation?: string | null;
   employmentType?: string | null;
   employmentStatus?: string | null;
   dateOfBirth?: string | null;
@@ -39,4 +49,21 @@ export type EmployeeDetailUser = {
   isActive: boolean;
   role?: { id: number; name: string };
   employeeProfile?: EmployeeProfileDetails | null;
+};
+
+export type EmployeeDetailOptions = {
+  departments: Array<{ id: number; name: string }>;
+  designations: Array<{ id: number; name: string; departmentId: number | null }>;
+  managers: Array<{
+    id: number;
+    name: string;
+    email: string;
+    isActive: boolean;
+    role?: { id: number; name: string } | null;
+  }>;
+  roles?: Array<{
+    id: number;
+    name: string;
+    description?: string | null;
+  }>;
 };

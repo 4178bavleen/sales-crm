@@ -37,6 +37,7 @@ import attendanceRoutes from './modules/attendance/attendance.routes.js'
 import leaveRoutes from './modules/leaves/leave.routes.js'
 import offerLetterRoutes from './modules/offer-letters/offer-letter.routes.js'
 import salarySlipRoutes from './modules/salary-slips/salary-slip.routes.js'
+import employeeDocumentRoutes from './modules/employee-documents/employee-document.routes.js'
 
 
 const app = express()
@@ -44,7 +45,11 @@ app.set('trust proxy', true)
 app.disable('x-powered-by')
 
 app.use(requestContextMiddleware)
-app.use(helmet())
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  }),
+)
 
 app.use(
   cors({
@@ -127,6 +132,7 @@ app.use('/api/v1/attendance', attendanceRoutes)
 app.use('/api/v1/leaves', leaveRoutes)
 app.use('/api/v1/offer-letters', offerLetterRoutes)
 app.use('/api/v1/salary-slips', salarySlipRoutes)
+app.use('/api/v1/employee-documents', employeeDocumentRoutes)
 app.use(notFoundMiddleware)
 app.use(errorMiddleware)
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -23,8 +23,6 @@ import {
   X,
 } from "lucide-react";
 import OfferLetterPreview from "./OfferLetterPreview";
-import { useSession } from "../../lib/useSession";
-import { fetchEmployeeDetail } from "../../lib/employeeDetails";
 import { roleLabel } from "../../lib/users";
 import {
   EMPLOYMENT_WORK_TYPE_LABELS,
@@ -65,12 +63,19 @@ function parseTypeParam(raw: string | null): OfferLetterCategory {
   return "EMPLOYEE";
 }
 
+function inferEmploymentType(workLocation?: string | null): EmploymentWorkType | null {
+  const value = workLocation?.trim().toLowerCase();
+  if (!value) return null;
+  if (/wfh|work\s*from\s*home|home/.test(value)) return "WORK_FROM_HOME";
+  if (/remote/.test(value)) return "REMOTE";
+  if (/on[\s-]*site|office|mohali/.test(value)) return "ON_SITE";
+  return null;
+}
+
 export default function GenerateOfferLetter() {
   const navigate = useNavigate();
   const { id: routeId } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
-  const session = useSession();
-  const isAdmin = session?.user?.role?.toUpperCase() === "ADMIN";
 
   const editId = routeId || searchParams.get("id");
   const employeeIdParam = searchParams.get("employeeId");
@@ -88,32 +93,79 @@ export default function GenerateOfferLetter() {
     OfferLetterCategory,
     string
   > | null>(null);
-  const [loadingRecord, setLoadingRecord] = useState(Boolean(editId));
+  const [loadingRecord, setLoadingRecord] = useState(
+    Boolean(editId || employeeIdParam),
+  );
   const [saving, setSaving] = useState(false);
   const [customDesignationMode, setCustomDesignationMode] = useState(false);
   const [manualManagerMode, setManualManagerMode] = useState(false);
-  const [loadingCandidateDetail, setLoadingCandidateDetail] = useState(false);
 
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showLetterheadEdit, setShowLetterheadEdit] = useState(false);
   const [previewZoom, setPreviewZoom] = useState<85 | 95 | 100>(95);
+  const justSavedIdRef = useRef<string | null>(null);
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(
     null,
   );
 
   const showToast = useCallback((type: "success" | "error", message: string) => {
     setToast({ type, message });
-    window.setTimeout(() => {
-      setToast((prev) => (prev?.message === message ? null : prev));
-    }, 3500);
+    window.setTimeout(
+      () => {
+        setToast((prev) => (prev?.message === message ? null : prev));
+      },
+      type === "error" ? 6000 : 3500,
+    );
   }, []);
 
+  const applyEmployeeSnapshot = useCallback(
+    (emp: EmployeeOption, empPool: EmployeeOption[]) => {
+      const resolvedManagerName =
+        emp.managerName ||
+        (emp.managerId ? empPool.find((m) => m.id === emp.managerId)?.name || "" : "");
+      const resolvedWorkingHours =
+        emp.shiftStart && emp.shiftEnd
+          ? `${emp.shiftStart} to ${emp.shiftEnd}`
+          : null;
+      const inferredWorkType = inferEmploymentType(emp.workLocation);
+
+      setCustomDesignationMode(false);
+      setManualManagerMode(false);
+      setLetter((prev) => ({
+        ...prev,
+        employeeId: emp.id,
+        linkedEmployeeId: emp.id,
+        departmentId: emp.departmentId ?? null,
+        designationId: emp.designationId ?? null,
+        candidateName: emp.name,
+        candidateEmail: emp.email || "",
+        candidatePhone: emp.phone || "",
+        designation: emp.designationTitle || (emp.roleName ? roleLabel(emp.roleName) : ""),
+        employmentType: inferredWorkType ?? prev.employmentType,
+        joiningDate: emp.joiningDate ? emp.joiningDate.slice(0, 10) : prev.joiningDate,
+        reportingManagerId: emp.managerId ?? null,
+        reportingManager: resolvedManagerName,
+        salaryAmount:
+          emp.salary != null && emp.salary > 0 ? emp.salary : prev.salaryAmount,
+        salaryPeriod:
+          emp.salary != null && emp.salary > 0 ? "MONTHLY" : prev.salaryPeriod,
+        workingHours: resolvedWorkingHours ?? prev.workingHours,
+      }));
+    },
+    [],
+  );
+
   useEffect(() => {
+    if (editId && justSavedIdRef.current === editId) {
+      justSavedIdRef.current = null;
+      return;
+    }
+
     let active = true;
     async function loadInitialData() {
       setEmployeesLoading(true);
       setRolesLoading(true);
-      if (editId) setLoadingRecord(true);
+      if (editId || employeeIdParam) setLoadingRecord(true);
 
       let empList: EmployeeOption[] = [];
       try {
@@ -132,11 +184,20 @@ export default function GenerateOfferLetter() {
 
         if (existingRecord) {
           setLetter(existingRecord);
-        } else if (options.nextReferenceNumbers?.[initialTypeParam]) {
-          setLetter((prev) => ({
-            ...prev,
-            referenceNumber: options.nextReferenceNumbers[initialTypeParam],
-          }));
+        } else {
+          if (options.nextReferenceNumbers?.[initialTypeParam]) {
+            setLetter((prev) => ({
+              ...prev,
+              referenceNumber: options.nextReferenceNumbers[initialTypeParam],
+            }));
+          }
+          if (employeeIdParam) {
+            const targetId = Number(employeeIdParam);
+            const match = empList.find((e) => e.id === targetId);
+            if (match) {
+              applyEmployeeSnapshot(match, empList);
+            }
+          }
         }
       } catch (err) {
         if (active) {
@@ -152,54 +213,12 @@ export default function GenerateOfferLetter() {
           setLoadingRecord(false);
         }
       }
-
-      if (active && !editId && employeeIdParam) {
-        const targetId = Number(employeeIdParam);
-        const match = empList.find((e) => e.id === targetId);
-        if (match) {
-          setLetter((prev) => ({
-            ...prev,
-            linkedEmployeeId: match.id,
-            candidateName: match.name,
-            candidateEmail: match.email,
-            candidatePhone: match.phone || prev.candidatePhone,
-            designation:
-              prev.designation ||
-              match.designationTitle ||
-              (match.roleName ? roleLabel(match.roleName) : ""),
-            joiningDate: match.joiningDate
-              ? match.joiningDate.slice(0, 10)
-              : prev.joiningDate,
-          }));
-          if (isAdmin) {
-            try {
-              const detail = await fetchEmployeeDetail(targetId);
-              if (!active) return;
-              const profile = detail.employeeProfile;
-              setLetter((prev) => ({
-                ...prev,
-                linkedEmployeeId: detail.id,
-                candidateName: detail.name || prev.candidateName,
-                candidateEmail:
-                  profile?.officialMail || detail.email || prev.candidateEmail,
-                candidatePhone: detail.phone || prev.candidatePhone,
-                designation: profile?.designationTitle || prev.designation,
-                joiningDate: detail.joiningDate
-                  ? detail.joiningDate.slice(0, 10)
-                  : prev.joiningDate,
-              }));
-            } catch {
-              // Basic info already populated
-            }
-          }
-        }
-      }
     }
     void loadInitialData();
     return () => {
       active = false;
     };
-  }, [isAdmin, editId, employeeIdParam, initialTypeParam, showToast]);
+  }, [editId, employeeIdParam, initialTypeParam, applyEmployeeSnapshot, showToast]);
 
   const updateField = <K extends keyof OfferLetterData>(
     key: K,
@@ -247,55 +266,16 @@ export default function GenerateOfferLetter() {
     }));
   };
 
-  const handleSelectCandidateEmployee = async (employeeIdStr: string) => {
+  const handleSelectCandidateEmployee = (employeeIdStr: string) => {
     if (!employeeIdStr) {
-      updateField("linkedEmployeeId", null);
+      setLetter((prev) => ({ ...prev, employeeId: null, linkedEmployeeId: null }));
       return;
     }
 
     const employeeId = Number(employeeIdStr);
     const basic = employees.find((e) => e.id === employeeId);
     if (!basic) return;
-
-    setLetter((prev) => ({
-      ...prev,
-      linkedEmployeeId: employeeId,
-      departmentId: basic.departmentId ?? null,
-      designationId: basic.designationId ?? null,
-      candidateName: basic.name,
-      candidateEmail: basic.email,
-      candidatePhone: basic.phone || prev.candidatePhone,
-      designation:
-        prev.designation ||
-        basic.designationTitle ||
-        (basic.roleName ? roleLabel(basic.roleName) : ""),
-      joiningDate: basic.joiningDate
-        ? basic.joiningDate.slice(0, 10)
-        : prev.joiningDate,
-    }));
-
-    if (isAdmin) {
-      setLoadingCandidateDetail(true);
-      try {
-        const detail = await fetchEmployeeDetail(employeeId);
-        const profile = detail.employeeProfile;
-        setLetter((prev) => ({
-          ...prev,
-          linkedEmployeeId: detail.id,
-          candidateName: detail.name || prev.candidateName,
-          candidateEmail: profile?.officialMail || detail.email || prev.candidateEmail,
-          candidatePhone: detail.phone || prev.candidatePhone,
-          designation: profile?.designationTitle || prev.designation,
-          joiningDate: detail.joiningDate
-            ? detail.joiningDate.slice(0, 10)
-            : prev.joiningDate,
-        }));
-      } catch {
-        // Basic details already applied
-      } finally {
-        setLoadingCandidateDetail(false);
-      }
-    }
+    applyEmployeeSnapshot(basic, employees);
   };
 
   const handleSelectReportingManager = (employeeIdStr: string) => {
@@ -418,6 +398,7 @@ export default function GenerateOfferLetter() {
       if (goToList) {
         navigate("/offer-letters");
       } else if (!editId && saved.id) {
+        justSavedIdRef.current = String(saved.id);
         navigate(`/offer-letters/${saved.id}/edit`, { replace: true });
       }
     } catch (err) {
@@ -425,6 +406,7 @@ export default function GenerateOfferLetter() {
         "error",
         err instanceof Error ? err.message : "Failed to save offer letter.",
       );
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setSaving(false);
     }
@@ -574,7 +556,11 @@ export default function GenerateOfferLetter() {
       {loadingRecord ? (
         <div className="bg-white rounded-2xl border border-slate-200 py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
           <Loader2 className="w-7 h-7 animate-spin text-[#1d61e7]" />
-          <p className="text-xs font-semibold">Loading offer letter from database...</p>
+          <p className="text-xs font-semibold">
+            {editId
+              ? "Loading offer letter from database..."
+              : "Fetching employee details..."}
+          </p>
         </div>
       ) : (
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
@@ -650,7 +636,7 @@ export default function GenerateOfferLetter() {
               employees.length > 0 ? (
                 <select
                   value={letter.linkedEmployeeId ?? ""}
-                  onChange={(e) => void handleSelectCandidateEmployee(e.target.value)}
+                  onChange={(e) => handleSelectCandidateEmployee(e.target.value)}
                   className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 outline-none focus:border-blue-500 max-w-[180px]"
                   title="Quick-fill from existing employee"
                 >
@@ -674,11 +660,6 @@ export default function GenerateOfferLetter() {
                   placeholder="Enter candidate full name"
                   className={inputCls}
                 />
-                {loadingCandidateDetail && (
-                  <p className="text-[11px] text-blue-600 mt-1">
-                    Syncing employee profile...
-                  </p>
-                )}
               </div>
 
               <div>

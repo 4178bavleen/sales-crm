@@ -29,6 +29,7 @@ import RolesAndPermissions from "./pages/permissions/RolesAndPermissions";
 import Notifications from "./pages/notifications/Notifications";
 import AuditLogs from "./pages/audit-logs/AuditLogs";
 import Documents from "./pages/documents/Documents";
+import EmployeeDocuments from "./pages/employee-documents/EmployeeDocuments";
 import Proposals from "./pages/proposals/Proposals";
 import Settings from "./pages/settings/Settings";
 import Expenses from "./pages/expenses/Expenses";
@@ -79,9 +80,11 @@ function AppShell() {
             <Route path="/audit-logs" element={<ProtectedRoute adminOnly><AuditLogs /></ProtectedRoute>} />
             <Route path="/documents" element={<ProtectedRoute permission="documents.view"><Documents /></ProtectedRoute>} />
             <Route path="/employees" element={<ProtectedRoute permission="users.view"><Employees /></ProtectedRoute>} />
+            <Route path="/employees/new" element={<ProtectedRoute adminOnly><EmployeeDetails /></ProtectedRoute>} />
             <Route path="/employees/:id" element={<EmployeeDetails />} />
             <Route path="/employee-management" element={<ProtectedRoute permission="users.view"><Employees /></ProtectedRoute>} />
             <Route path="/users" element={<ProtectedRoute permission="users.view"><Employees /></ProtectedRoute>} />
+            <Route path="/users/new" element={<ProtectedRoute adminOnly><EmployeeDetails /></ProtectedRoute>} />
             <Route path="/users/:id" element={<EmployeeDetails />} />
             <Route path="/user-management" element={<ProtectedRoute permission="users.view"><Employees /></ProtectedRoute>} />
             <Route path="/attendance" element={<ProtectedRoute permission="attendance.view"><Attendance /></ProtectedRoute>} />
@@ -90,6 +93,9 @@ function AppShell() {
             <Route path="/leaves" element={<ProtectedRoute permission="leave.view"><Leaves /></ProtectedRoute>} />
             <Route path="/leave-management" element={<ProtectedRoute permission="leave.view"><Leaves /></ProtectedRoute>} />
             <Route path="/my-leaves" element={<ProtectedRoute permission="leave.view"><Leaves /></ProtectedRoute>} />
+            <Route path="/employee-documents" element={<ProtectedRoute permission={["employee_documents.view", "employee_documents.manage"]}><EmployeeDocuments /></ProtectedRoute>} />
+            <Route path="/hr-documents" element={<ProtectedRoute permission={["employee_documents.view", "employee_documents.manage"]}><EmployeeDocuments /></ProtectedRoute>} />
+            <Route path="/hrms/documents" element={<ProtectedRoute permission={["employee_documents.view", "employee_documents.manage"]}><EmployeeDocuments /></ProtectedRoute>} />
             <Route path="/offer-letters" element={<ProtectedRoute permission="offer_letters.view"><OfferLetters /></ProtectedRoute>} />
             <Route path="/offer-letter" element={<ProtectedRoute permission="offer_letters.view"><OfferLetters /></ProtectedRoute>} />
             <Route path="/hrms/offer-letters" element={<ProtectedRoute permission="offer_letters.view"><OfferLetters /></ProtectedRoute>} />

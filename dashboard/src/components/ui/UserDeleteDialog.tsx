@@ -69,12 +69,13 @@ export default function UserDeleteDialog({
 
           <div className="mt-4">
             <h3 className="text-base font-bold text-slate-900">
-              Deactivate & Remove Employee
+              Permanently Delete Employee
             </h3>
             <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
-              Are you sure you want to remove{" "}
-              <strong className="text-slate-800">{user.name}</strong>? This will revoke
-              their sign-in credentials and access to the CRM workspace.
+              Are you sure you want to permanently delete{" "}
+              <strong className="text-slate-800">{user.name}</strong> from the database?
+              Their HR profile, attendance, and leave records will be deleted, and any
+              linked CRM records will be reassigned to you. This action cannot be undone.
             </p>
           </div>
 
@@ -127,7 +128,7 @@ export default function UserDeleteDialog({
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-rose-600/25 hover:bg-rose-700 transition disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {isDeleting && <Loader2 size={14} className="animate-spin" />}
-              Remove Employee
+              Delete Permanently
             </button>
           </div>
         </div>

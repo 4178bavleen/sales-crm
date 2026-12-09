@@ -1,4 +1,6 @@
 
+import fs from 'node:fs'
+import path from 'node:path'
 import bcrypt from 'bcryptjs'
 import { prisma } from '../../config/database.js'
 import type { Prisma } from '../../generated/prisma/client.js'
@@ -328,27 +330,99 @@ export async function updateUser(id: number, input: UpdateUserInput) {
   return updatedUser
 }
 
+function removeUploadedFileIfLocal(urlPath?: string | null) {
+  if (!urlPath || !urlPath.startsWith('/uploads/')) return
+  const baseRoot = process.env.VERCEL ? '/tmp' : process.cwd()
+  const rel = urlPath.replace(/^\/+/, '')
+  const resolved = path.resolve(baseRoot, rel)
+  const uploadsDir = path.resolve(baseRoot, 'uploads')
+  if (!resolved.startsWith(uploadsDir + path.sep)) return
+  try {
+    if (fs.existsSync(resolved)) fs.unlinkSync(resolved)
+  } catch {
+    // ignore file cleanup failures
+  }
+}
+
 export async function deleteUser(id: number, actorId: number) {
   if (id === actorId) {
     throw new UserServiceError('You cannot delete your own account', 400)
   }
 
-  const user = await prisma.user.findFirst({
-    where: { id, deletedAt: null },
-    select: { id: true, name: true, email: true },
+  const actor = await prisma.user.findFirst({
+    where: { id: actorId, deletedAt: null },
+    select: { id: true },
+  })
+  if (!actor) {
+    throw new UserServiceError('Authenticated administrator account not found', 401)
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      employeeProfile: {
+        select: { avatarPath: true, idCardPath: true },
+      },
+      hrDocuments: {
+        select: { filePath: true },
+      },
+    },
   })
 
   if (!user) {
     throw new UserServiceError('User not found', 404)
   }
 
-  await prisma.user.update({
-    where: { id },
-    data: {
-      deletedAt: new Date(),
-      isActive: false,
-    },
+  await prisma.$transaction(async (tx) => {
+    // Nullify optional references (and remove meeting participant links)
+    await Promise.all([
+      tx.team.updateMany({ where: { managerId: id }, data: { managerId: null } }),
+      tx.hrDepartment.updateMany({ where: { headUserId: id }, data: { headUserId: null } }),
+      tx.employeeProfile.updateMany({ where: { managerId: id }, data: { managerId: null } }),
+      tx.leaveRequest.updateMany({ where: { approvedById: id }, data: { approvedById: null } }),
+      tx.customer.updateMany({ where: { ownerId: id }, data: { ownerId: null } }),
+      tx.lead.updateMany({ where: { ownerId: id }, data: { ownerId: null } }),
+      tx.task.updateMany({ where: { completedById: id }, data: { completedById: null } }),
+      tx.meetingParticipant.deleteMany({ where: { userId: id } }),
+      tx.revenueTarget.updateMany({ where: { userId: id }, data: { userId: null } }),
+      tx.auditLog.updateMany({ where: { actorId: id }, data: { actorId: null } }),
+      tx.facebookSetting.updateMany({ where: { defaultOwnerId: id }, data: { defaultOwnerId: null } }),
+      tx.proposal.updateMany({ where: { approvedById: id }, data: { approvedById: null } }),
+    ])
+
+    // Reassign required CRM ownership/creator references to the deleting admin
+    await Promise.all([
+      tx.lead.updateMany({ where: { createdById: id }, data: { createdById: actorId } }),
+      tx.leadAssignment.updateMany({ where: { assignedToId: id }, data: { assignedToId: actorId } }),
+      tx.leadAssignment.updateMany({ where: { assignedById: id }, data: { assignedById: actorId } }),
+      tx.deal.updateMany({ where: { ownerId: id }, data: { ownerId: actorId } }),
+      tx.deal.updateMany({ where: { createdById: id }, data: { createdById: actorId } }),
+      tx.dealStageHistory.updateMany({ where: { changedById: id }, data: { changedById: actorId } }),
+      tx.task.updateMany({ where: { assignedToId: id }, data: { assignedToId: actorId } }),
+      tx.task.updateMany({ where: { createdById: id }, data: { createdById: actorId } }),
+      tx.activity.updateMany({ where: { performedById: id }, data: { performedById: actorId } }),
+      tx.meeting.updateMany({ where: { organizerId: id }, data: { organizerId: actorId } }),
+      tx.document.updateMany({ where: { uploadedById: id }, data: { uploadedById: actorId } }),
+      tx.documentVersion.updateMany({ where: { uploadedById: id }, data: { uploadedById: actorId } }),
+      tx.revenueTarget.updateMany({ where: { createdById: id }, data: { createdById: actorId } }),
+      tx.targetChange.updateMany({ where: { changedById: id }, data: { changedById: actorId } }),
+      tx.importBatch.updateMany({ where: { uploadedById: id }, data: { uploadedById: actorId } }),
+      tx.proposal.updateMany({ where: { ownerId: id }, data: { ownerId: actorId } }),
+      tx.proposal.updateMany({ where: { createdById: id }, data: { createdById: actorId } }),
+    ])
+
+    // Permanently delete User (cascades EmployeePhone, EmployeeProfile, Attendance, LeaveRequest, PayrollRecord, EmployeeDocument, Notification; sets null on OfferLetter, SalarySlip, FinancialTransaction, Invoice)
+    await tx.user.delete({ where: { id } })
   })
+
+  removeUploadedFileIfLocal(user.employeeProfile?.avatarPath)
+  removeUploadedFileIfLocal(user.employeeProfile?.idCardPath)
+  for (const doc of user.hrDocuments) {
+    removeUploadedFileIfLocal(doc.filePath)
+  }
 
   void logAudit({
     actorId,

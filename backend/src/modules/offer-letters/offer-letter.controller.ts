@@ -5,6 +5,7 @@ import {
   createOfferLetter,
   deleteOfferLetter,
   duplicateOfferLetter,
+  generateOfferLetterPdf,
   getOfferLetterById,
   getOfferLetterOptions,
   getOfferLetterStats,
@@ -171,6 +172,23 @@ export async function deleteOfferLetterController(
     const actorId = req.user!.id
     const data = await deleteOfferLetter(id, actorId)
     res.status(200).json({ success: true, data })
+  } catch (error) {
+    handleOfferLetterError(error, res, next)
+  }
+}
+
+export async function downloadOfferLetterPdfController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const id = offerLetterIdSchema.parse(req.params.id)
+    const { buffer, filename } = await generateOfferLetterPdf(id)
+
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    res.status(200).send(buffer)
   } catch (error) {
     handleOfferLetterError(error, res, next)
   }

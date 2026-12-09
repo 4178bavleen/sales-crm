@@ -4,6 +4,7 @@ import { requireAnyPermission, requirePermission } from '../permission/permissio
 import {
   createOfferLetterController,
   deleteOfferLetterController,
+  downloadOfferLetterPdfController,
   duplicateOfferLetterController,
   getOfferLetterByIdController,
   getOfferLetterOptionsController,
@@ -29,6 +30,7 @@ router.get('/stats', requirePermission('offer_letters.view'), getOfferLetterStat
 router.get('/', requirePermission('offer_letters.view'), listOfferLettersController)
 router.post('/', requirePermission('offer_letters.create'), createOfferLetterController)
 router.get('/:id', requirePermission('offer_letters.view'), getOfferLetterByIdController)
+router.get('/:id/pdf', requirePermission('offer_letters.view'), downloadOfferLetterPdfController)
 router.patch('/:id', requirePermission('offer_letters.edit'), updateOfferLetterController)
 router.patch(
   '/:id/status',

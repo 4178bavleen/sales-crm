@@ -1,7 +1,14 @@
-﻿import { Prisma } from '../../generated/prisma/client.js'
+﻿import bcrypt from 'bcryptjs'
+import { Prisma } from '../../generated/prisma/client.js'
 import { prisma } from '../../config/database.js'
+import { logAudit } from '../audit/audit.service.js'
 import { UserServiceError } from './user.service.js'
-import type { BankDetailsInput, CompanyDetailsInput, PersonalDetailsInput } from './user-detail.validation.js'
+import type {
+  BankDetailsInput,
+  CompanyDetailsInput,
+  CreateEmployeeDetailsInput,
+  PersonalDetailsInput,
+} from './user-detail.validation.js'
 
 const detailSelect = {
   id: true,
@@ -11,7 +18,13 @@ const detailSelect = {
   joiningDate: true,
   isActive: true,
   role: { select: { id: true, name: true } },
-  employeeProfile: true,
+  employeeProfile: {
+    include: {
+      department: { select: { id: true, name: true } },
+      designation: { select: { id: true, name: true } },
+      manager: { select: { id: true, name: true, email: true } },
+    },
+  },
 } satisfies Prisma.UserSelect
 
 function parseDate(value?: string | null) {
@@ -26,7 +39,53 @@ export async function getUserDetail(userId: number) {
     select: detailSelect,
   })
   if (!user) throw new UserServiceError('User not found', 404)
-  return user
+  return {
+    ...user,
+    employeeProfile: user.employeeProfile
+      ? {
+          ...user.employeeProfile,
+          salary:
+            user.employeeProfile.salary !== null && user.employeeProfile.salary !== undefined
+              ? Number(user.employeeProfile.salary)
+              : null,
+        }
+      : null,
+  }
+}
+
+export async function getUserDetailOptions() {
+  const [departments, designations, managers, roles] = await Promise.all([
+    prisma.hrDepartment.findMany({
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true },
+    }),
+    prisma.hrDesignation.findMany({
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, departmentId: true },
+    }),
+    prisma.user.findMany({
+      where: { deletedAt: null },
+      orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        isActive: true,
+        role: { select: { id: true, name: true } },
+      },
+    }),
+    prisma.role.findMany({
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true, description: true },
+    }),
+  ])
+
+  return {
+    departments,
+    designations,
+    managers,
+    roles,
+  }
 }
 
 async function ensureUser(userId: number) {
@@ -95,44 +154,241 @@ export async function updateBankDetails(userId: number, input: BankDetailsInput)
   return getUserDetail(userId)
 }
 
+async function resolveCompanyProfileLinks(
+  input: Pick<CompanyDetailsInput, 'departmentId' | 'departmentName' | 'designation' | 'managerId'>,
+  selfUserId?: number,
+) {
+  if (input.managerId !== undefined && input.managerId !== null) {
+    if (selfUserId && input.managerId === selfUserId) {
+      throw new UserServiceError('Employee cannot be their own reporting manager', 400)
+    }
+    const manager = await prisma.user.findFirst({
+      where: { id: input.managerId, deletedAt: null },
+      select: { id: true },
+    })
+    if (!manager) {
+      throw new UserServiceError('Selected reporting manager not found', 404)
+    }
+  }
+
+  let resolvedDepartmentId: number | null | undefined = input.departmentId
+  const customDeptName = input.departmentName?.trim()
+  if (customDeptName) {
+    const existingDept = await prisma.hrDepartment.findFirst({
+      where: { name: { equals: customDeptName, mode: 'insensitive' } },
+      select: { id: true },
+    })
+    if (existingDept) {
+      resolvedDepartmentId = existingDept.id
+    } else {
+      const createdDept = await prisma.hrDepartment.create({
+        data: { name: customDeptName },
+        select: { id: true },
+      })
+      resolvedDepartmentId = createdDept.id
+    }
+  } else if (input.departmentId !== undefined && input.departmentId !== null) {
+    const dept = await prisma.hrDepartment.findUnique({
+      where: { id: input.departmentId },
+      select: { id: true },
+    })
+    if (!dept) {
+      throw new UserServiceError('Selected department not found', 404)
+    }
+  }
+
+  let resolvedDesignationId: number | null | undefined = undefined
+  if (input.designation !== undefined) {
+    const trimmedDesignation = input.designation?.trim()
+    if (trimmedDesignation) {
+      const existingDesig = await prisma.hrDesignation.findFirst({
+        where: { name: { equals: trimmedDesignation, mode: 'insensitive' } },
+        select: { id: true },
+      })
+      resolvedDesignationId = existingDesig?.id ?? null
+    } else {
+      resolvedDesignationId = null
+    }
+  }
+
+  return { resolvedDepartmentId, resolvedDesignationId }
+}
+
+export async function createEmployeeWithDetails(input: CreateEmployeeDetailsInput) {
+  const email = input.email.toLowerCase()
+  const existingUser = await prisma.user.findUnique({
+    where: { email },
+    select: { id: true },
+  })
+  if (existingUser) {
+    throw new UserServiceError('A user with this email already exists', 409)
+  }
+
+  if (input.employeeCode) {
+    const existingCode = await prisma.employeeProfile.findUnique({
+      where: { employeeCode: input.employeeCode },
+      select: { id: true },
+    })
+    if (existingCode) {
+      throw new UserServiceError('Employee code is already in use', 409)
+    }
+  }
+
+  const role = await prisma.role.findUnique({
+    where: { name: input.roleName },
+    select: { id: true, name: true },
+  })
+  if (!role) {
+    throw new UserServiceError(`Role ${input.roleName} does not exist`, 400)
+  }
+
+  const { resolvedDepartmentId, resolvedDesignationId } = await resolveCompanyProfileLinks(input)
+  const passwordHash = await bcrypt.hash(input.password, 12)
+
+  let createdUserId: number
+  try {
+    createdUserId = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          name: input.fullName,
+          email,
+          passwordHash,
+          phone: input.mobileNumber || null,
+          joiningDate: parseDate(input.joiningDate) as any,
+          roleId: role.id,
+          isActive: true,
+        },
+        select: { id: true },
+      })
+
+      await tx.employeeProfile.create({
+        data: {
+          userId: user.id,
+          fatherName: input.fatherName || null,
+          emergencyMobile: input.emergencyMobileNumber || null,
+          aadharNumber: input.aadharNumber || null,
+          panNumber: input.panNumber || null,
+          bloodGroup: input.bloodGroup || null,
+          dateOfBirth: parseDate(input.dateOfBirth) as any,
+          state: input.state || null,
+          city: input.city || null,
+          permanentAddress: input.permanentAddress || null,
+          bankName: input.bankName || null,
+          bankAccountNumber: input.accountNumber || null,
+          bankIfscCode: input.ifscCode || null,
+          employeeCode: input.employeeCode || null,
+          departmentId: resolvedDepartmentId ?? null,
+          designationId: resolvedDesignationId ?? null,
+          designationTitle: input.designation || null,
+          managerId: input.managerId ?? null,
+          salary: input.salary ?? null,
+          shiftStart: input.shiftStart || null,
+          shiftEnd: input.shiftEnd || null,
+          workLocation: input.workLocation || null,
+          officialMail: input.officialMail || null,
+          laptopOrMobile: input.laptopOrMobile || null,
+          employmentType: (input.employmentType as any) ?? undefined,
+          employmentStatus: (input.employmentStatus as any) ?? undefined,
+          assignedClient: input.assignedClient || null,
+          workAssigned: input.workAssigned || null,
+          lastWorkingDate: parseDate(input.lastWorkingDate) as any,
+          handoverName: input.handoverName || null,
+          handoverDate: parseDate(input.handoverDate) as any,
+        },
+      })
+
+      return user.id
+    })
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002') {
+      throw new UserServiceError('Email or employee code is already in use', 409)
+    }
+    throw error
+  }
+
+  const created = await getUserDetail(createdUserId)
+
+  void logAudit({
+    action: 'CREATE',
+    entityType: 'USER',
+    entityId: created.id,
+    after: {
+      id: created.id,
+      name: created.name,
+      email: created.email,
+      phone: created.phone,
+      role: created.role?.name,
+    },
+  })
+
+  return created
+}
+
 export async function updateCompanyDetails(userId: number, input: CompanyDetailsInput) {
   await ensureUser(userId)
-  await prisma.$transaction([
-    prisma.user.update({
-      where: { id: userId },
-      data: { joiningDate: parseDate(input.joiningDate) as any },
-    }),
-    prisma.employeeProfile.upsert({
-      where: { userId },
-      create: {
-        userId,
-        employeeCode: input.employeeCode || null,
-        designationTitle: input.designation || null,
-        officialMail: input.officialMail || null,
-        laptopOrMobile: input.laptopOrMobile || null,
-        employmentType: (input.employmentType as any) ?? undefined,
-        employmentStatus: (input.employmentStatus as any) ?? undefined,
-        assignedClient: input.assignedClient || null,
-        workAssigned: input.workAssigned || null,
-        lastWorkingDate: parseDate(input.lastWorkingDate) as any,
-        handoverName: input.handoverName || null,
-        handoverDate: parseDate(input.handoverDate) as any,
-      },
-      update: {
-        employeeCode: input.employeeCode || null,
-        designationTitle: input.designation || null,
-        officialMail: input.officialMail || null,
-        laptopOrMobile: input.laptopOrMobile || null,
-        ...(input.employmentType ? { employmentType: input.employmentType as any } : {}),
-        ...(input.employmentStatus ? { employmentStatus: input.employmentStatus as any } : {}),
-        assignedClient: input.assignedClient || null,
-        workAssigned: input.workAssigned || null,
-        lastWorkingDate: parseDate(input.lastWorkingDate) as any,
-        handoverName: input.handoverName || null,
-        handoverDate: parseDate(input.handoverDate) as any,
-      },
-    }),
-  ])
+
+  const { resolvedDepartmentId, resolvedDesignationId } = await resolveCompanyProfileLinks(
+    input,
+    userId,
+  )
+
+  try {
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: userId },
+        data: { joiningDate: parseDate(input.joiningDate) as any },
+      }),
+      prisma.employeeProfile.upsert({
+        where: { userId },
+        create: {
+          userId,
+          employeeCode: input.employeeCode || null,
+          departmentId: resolvedDepartmentId ?? null,
+          designationId: resolvedDesignationId ?? null,
+          designationTitle: input.designation || null,
+          managerId: input.managerId ?? null,
+          salary: input.salary ?? null,
+          shiftStart: input.shiftStart || null,
+          shiftEnd: input.shiftEnd || null,
+          workLocation: input.workLocation || null,
+          officialMail: input.officialMail || null,
+          laptopOrMobile: input.laptopOrMobile || null,
+          employmentType: (input.employmentType as any) ?? undefined,
+          employmentStatus: (input.employmentStatus as any) ?? undefined,
+          assignedClient: input.assignedClient || null,
+          workAssigned: input.workAssigned || null,
+          lastWorkingDate: parseDate(input.lastWorkingDate) as any,
+          handoverName: input.handoverName || null,
+          handoverDate: parseDate(input.handoverDate) as any,
+        },
+        update: {
+          employeeCode: input.employeeCode || null,
+          ...(resolvedDepartmentId !== undefined ? { departmentId: resolvedDepartmentId } : {}),
+          ...(resolvedDesignationId !== undefined ? { designationId: resolvedDesignationId } : {}),
+          designationTitle: input.designation || null,
+          ...(input.managerId !== undefined ? { managerId: input.managerId } : {}),
+          ...(input.salary !== undefined ? { salary: input.salary } : {}),
+          ...(input.shiftStart !== undefined ? { shiftStart: input.shiftStart || null } : {}),
+          ...(input.shiftEnd !== undefined ? { shiftEnd: input.shiftEnd || null } : {}),
+          ...(input.workLocation !== undefined ? { workLocation: input.workLocation || null } : {}),
+          officialMail: input.officialMail || null,
+          laptopOrMobile: input.laptopOrMobile || null,
+          ...(input.employmentType ? { employmentType: input.employmentType as any } : {}),
+          ...(input.employmentStatus ? { employmentStatus: input.employmentStatus as any } : {}),
+          assignedClient: input.assignedClient || null,
+          workAssigned: input.workAssigned || null,
+          lastWorkingDate: parseDate(input.lastWorkingDate) as any,
+          handoverName: input.handoverName || null,
+          handoverDate: parseDate(input.handoverDate) as any,
+        },
+      }),
+    ])
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002') {
+      throw new UserServiceError('Employee code is already in use', 409)
+    }
+    throw error
+  }
   return getUserDetail(userId)
 }
 

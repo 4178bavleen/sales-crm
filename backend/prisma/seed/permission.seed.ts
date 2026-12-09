@@ -77,6 +77,12 @@ const permissions = [
   ['salary_slips.edit', 'Edit salary slips and update status'],
   ['salary_slips.delete', 'Delete salary slips'],
   ['salary_slips.issue', 'Issue and mark salary slips paid'],
+  ['employee_documents.view', 'View own employee documents'],
+  ['employee_documents.create', 'Upload employee documents'],
+  ['employee_documents.edit', 'Edit employee document metadata or files'],
+  ['employee_documents.verify', 'Verify or reject employee documents'],
+  ['employee_documents.delete', 'Delete employee documents'],
+  ['employee_documents.manage', 'Manage and view documents for all employees'],
 ]
 
 export async function seedPermissions() {
@@ -189,6 +195,8 @@ export async function seedPermissions() {
             'meetings.edit',
             'products_services.view',
             'attendance.view',
+            'employee_documents.view',
+            'employee_documents.create',
           ],
         },
       },

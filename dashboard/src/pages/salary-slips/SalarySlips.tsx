@@ -649,6 +649,20 @@ export default function SalarySlips() {
                                     >
                                       <Printer className="w-3.5 h-3.5" />
                                     </button>
+                                    {canCreate && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          navigate(
+                                            `/salary-slips/new?employeeId=${emp.id}&month=${selectedMonth}&year=${selectedYear}`,
+                                          )
+                                        }
+                                        className="p-1 rounded-md text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 transition cursor-pointer"
+                                        title={`Generate new slip for ${emp.name}`}
+                                      >
+                                        <Plus className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
                                   </div>
                                 </div>
                               ) : canCreate ? (

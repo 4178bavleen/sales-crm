@@ -6,7 +6,9 @@ import { ZodError } from 'zod'
 import type { AuthenticatedRequest } from '../auth/auth.middleware.js'
 import { UserServiceError } from './user.service.js'
 import {
+  createEmployeeWithDetails,
   getUserDetail,
+  getUserDetailOptions,
   updateBankDetails,
   updateCompanyDetails,
   updateEmployeeAvatar,
@@ -16,6 +18,7 @@ import {
 import {
   bankDetailsSchema,
   companyDetailsSchema,
+  createEmployeeDetailsSchema,
   personalDetailsSchema,
   userDetailIdSchema,
 } from './user-detail.validation.js'
@@ -50,6 +53,21 @@ function saveFile(dir: string, userId: number, file: Express.Multer.File) {
   const name = `${dir}-${userId}-${Date.now()}${ext}`
   fs.writeFileSync(path.join(base, name), file.buffer)
   return `/uploads/${dir}/${name}`
+}
+
+export async function getUserDetailOptionsHandler(_req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    const options = await getUserDetailOptions()
+    res.status(200).json({ success: true, data: options })
+  } catch (e) { handleError(e, res, next) }
+}
+
+export async function createEmployeeWithDetailsHandler(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    const input = createEmployeeDetailsSchema.parse(req.body)
+    const user = await createEmployeeWithDetails(input)
+    res.status(201).json({ success: true, message: 'Employee created', data: { user } })
+  } catch (e) { handleError(e, res, next) }
 }
 
 export async function getUserDetailHandler(req: AuthenticatedRequest, res: Response, next: NextFunction) {

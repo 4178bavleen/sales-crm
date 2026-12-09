@@ -19,6 +19,11 @@ import {
 import type { CustomerFormValues } from "../../types/customer";
 import { CUSTOMER_OWNERS } from "../../types/customer";
 import type { CustomerFormProps } from "../../types/customerForm";
+import {
+  INDIAN_STATE_NAMES,
+  findMatchingState,
+  getCitiesForState,
+} from "../../lib/locations";
 
 function today() {
   return new Date().toISOString().slice(0, 10);
@@ -66,6 +71,17 @@ export default function CustomerForm({
       }
     : emptyValues;
   const [form, setForm] = useState<CustomerFormValues>(initialValues);
+  const [customStateMode, setCustomStateMode] = useState<boolean>(() => {
+    const s = (initialValues.state || "").trim();
+    return Boolean(s) && !findMatchingState(s);
+  });
+  const [customCityMode, setCustomCityMode] = useState<boolean>(() => {
+    const s = (initialValues.state || "").trim();
+    const c = (initialValues.city || "").trim();
+    if (!c) return false;
+    const cities = getCitiesForState(s);
+    return cities.length > 0 && !cities.some((item) => item.toLowerCase() === c.toLowerCase());
+  });
   const [showErrors, setShowErrors] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -101,6 +117,18 @@ export default function CustomerForm({
     const matched = companies.find(
       (c) => c.name.toLowerCase() === value.trim().toLowerCase()
     );
+    if (matched) {
+      const nextState = form.state || matched.state || "";
+      const nextCity = form.city || matched.city || "";
+      const matchedStateKey = findMatchingState(nextState);
+      const cities = getCitiesForState(matchedStateKey);
+      setCustomStateMode(Boolean(nextState.trim()) && !matchedStateKey);
+      setCustomCityMode(
+        Boolean(nextCity.trim()) &&
+          cities.length > 0 &&
+          !cities.some((item) => item.toLowerCase() === nextCity.trim().toLowerCase())
+      );
+    }
     setForm((previous) => ({
       ...previous,
       company: value,
@@ -117,6 +145,50 @@ export default function CustomerForm({
           }
         : {}),
     }));
+  }
+
+  const matchedStateOption = findMatchingState(form.state);
+  const availableCities = getCitiesForState(matchedStateOption);
+  const isCustomState = customStateMode || (Boolean((form.state || "").trim()) && !matchedStateOption);
+  const isCustomCity =
+    isCustomState ||
+    customCityMode ||
+    (Boolean((form.city || "").trim()) &&
+      availableCities.length > 0 &&
+      !availableCities.some((c) => c.toLowerCase() === (form.city || "").trim().toLowerCase()));
+
+  function handleStateSelect(selected: string) {
+    if (selected === "__CUSTOM__") {
+      setCustomStateMode(true);
+      setCustomCityMode(true);
+      setForm((prev) => ({ ...prev, state: "", city: "" }));
+      return;
+    }
+
+    setCustomStateMode(false);
+    setCustomCityMode(false);
+    const nextCities = getCitiesForState(selected);
+    setForm((prev) => {
+      const keepCity =
+        prev.city &&
+        nextCities.some((c) => c.toLowerCase() === prev.city!.trim().toLowerCase());
+      return {
+        ...prev,
+        state: selected,
+        city: keepCity ? prev.city : "",
+        country: prev.country?.trim() ? prev.country : selected ? "India" : "",
+      };
+    });
+  }
+
+  function handleCitySelect(selected: string) {
+    if (selected === "__CUSTOM__") {
+      setCustomCityMode(true);
+      update("city", "");
+      return;
+    }
+    setCustomCityMode(false);
+    update("city", selected);
   }
 
   function handlePrimaryContactChange(value: string) {
@@ -479,28 +551,86 @@ export default function CustomerForm({
                     onChange={(e) => update("address", e.target.value)}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                   />
-                  <div className="grid grid-cols-3 gap-2">
-                    <input
-                      type="text"
-                      placeholder="City"
-                      value={form.city || ""}
-                      onChange={(e) => update("city", e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-                    />
-                    <input
-                      type="text"
-                      placeholder="State"
-                      value={form.state || ""}
-                      onChange={(e) => update("state", e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Country"
-                      value={form.country || ""}
-                      onChange={(e) => update("country", e.target.value)}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {/* State Dropdown */}
+                    <div className="space-y-1.5">
+                      <select
+                        aria-label="State"
+                        value={isCustomState ? "__CUSTOM__" : (matchedStateOption || "")}
+                        onChange={(e) => handleStateSelect(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-950 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100 cursor-pointer"
+                      >
+                        <option value="">-- Select State --</option>
+                        {INDIAN_STATE_NAMES.map((stateName) => (
+                          <option key={stateName} value={stateName}>
+                            {stateName}
+                          </option>
+                        ))}
+                        <option value="__CUSTOM__">Other / Custom State...</option>
+                      </select>
+                      {isCustomState && (
+                        <input
+                          type="text"
+                          placeholder="Enter state"
+                          value={form.state || ""}
+                          onChange={(e) => update("state", e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                        />
+                      )}
+                    </div>
+
+                    {/* City Dropdown (corresponding to selected State) */}
+                    <div className="space-y-1.5">
+                      {!isCustomState ? (
+                        <select
+                          aria-label="City"
+                          disabled={!matchedStateOption}
+                          value={
+                            isCustomCity
+                              ? "__CUSTOM__"
+                              : (availableCities.find(
+                                  (c) =>
+                                    c.toLowerCase() === (form.city || "").trim().toLowerCase()
+                                ) || "")
+                          }
+                          onChange={(e) => handleCitySelect(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-950 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100 cursor-pointer disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed"
+                        >
+                          <option value="">
+                            {matchedStateOption ? "-- Select City --" : "Select State first"}
+                          </option>
+                          {availableCities.map((cityName) => (
+                            <option key={cityName} value={cityName}>
+                              {cityName}
+                            </option>
+                          ))}
+                          {matchedStateOption && (
+                            <option value="__CUSTOM__">Other / Custom City...</option>
+                          )}
+                        </select>
+                      ) : null}
+
+                      {isCustomCity && (
+                        <input
+                          type="text"
+                          placeholder="Enter city"
+                          value={form.city || ""}
+                          onChange={(e) => update("city", e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                        />
+                      )}
+                    </div>
+
+                    {/* Country */}
+                    <div>
+                      <input
+                        type="text"
+                        placeholder="Country"
+                        value={form.country || ""}
+                        onChange={(e) => update("country", e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>

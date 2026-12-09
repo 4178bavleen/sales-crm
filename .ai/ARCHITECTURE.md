@@ -87,7 +87,7 @@ sequenceDiagram
 
 Organized into logical domains in PostgreSQL:
 
-- **Users, RBAC & HR**: `Role`, `Permission`, `RolePermission`, `Team`, `User`, `EmployeePhone`, `HrDepartment`, `HrDesignation`, `EmployeeProfile`, `Attendance`, `LeaveTypePolicy`, `LeaveRequest`, `PayrollRecord` (schema only), `EmployeeDocument`.
+- **Users, RBAC & HR**: `Role`, `Permission`, `RolePermission`, `Team`, `User`, `EmployeePhone`, `HrDepartment`, `HrDesignation`, `EmployeeProfile`, `Attendance`, `LeaveTypePolicy`, `LeaveRequest`, `PayrollRecord` (schema only), `EmployeeDocument`, `EmployeeDocumentRequirement`.
 - **Offer Letters & Salary Slips**: `OfferLetter`, `OfferLetterClause`, `OfferLetterStatusHistory`, `SalarySlip`, `SalarySlipItem`, `SalarySlipStatusHistory`.
 - **CRM Master & Entities**: `LeadSource`, `ProductService`, `Reason`, `PipelineStage`, `Company`, `Contact`, `Customer`, `Lead`, `LeadAssignment`, `Deal`, `DealStageHistory`.
 - **Activity & Docs**: `Task`, `TaskRescheduleHistory`, `Activity`, `Meeting`, `MeetingParticipant`, `Document`, `DocumentVersion`.
@@ -98,7 +98,7 @@ Organized into logical domains in PostgreSQL:
 ## 6. Module Relationships & Key Data Flows
 
 - **Sales Pipeline Flow**: `Lead` (manual, Excel/Google Sheets `ImportBatch`, or Facebook webhook) -> `LeadAssignment` -> qualified & converted to `Customer` + `Contact` + `Company` -> `Deal` progresses across `PipelineStage` (`DealStageHistory`) -> `Proposal` -> `Deal` marked `WON` -> `Invoice` / `InvoicePayment` -> `FinancialTransaction` (cashflow sync) & `RevenueTarget` attainment.
-- **HRMS, Offer Letters & Salary Slips Flow**: `User` + `EmployeeProfile` (created/updated via `users` + `user-detail` routes) -> `Attendance`, `LeaveRequest` (validated against `LeaveTypePolicy`, optional document upload), `OfferLetter` (with `OfferLetterClause[]` and `OfferLetterStatusHistory[]`), and `SalarySlip` (with `SalarySlipItem[]`, `SalarySlipStatusHistory[]`, and attendance summary lookup from `Attendance` + unpaid `LeaveRequest`).
+- **HRMS, Offer Letters & Salary Slips Flow**: `User` + `EmployeeProfile` (created/updated via `users` + `user-detail` routes) -> `Attendance`, `LeaveRequest` (validated against `LeaveTypePolicy`, optional document upload), `EmployeeDocumentRequirement` (Admin-configured document list) + `EmployeeDocument` (PostgreSQL `fileData` binary storage with VPS `filePath` fallback and Admin/HR verification workflow), `OfferLetter` (with `OfferLetterClause[]` and `OfferLetterStatusHistory[]`), and `SalarySlip` (with `SalarySlipItem[]`, `SalarySlipStatusHistory[]`, and attendance summary lookup from `Attendance` + unpaid `LeaveRequest`).
 - **Cross-Cutting Audit & Alerts**: Service mutations call `logAudit(...)` into `audit_logs` and `createInAppNotification(...)` into `notifications`. On long-running server processes (`server.ts`), `reminder-scheduler.service.ts` scans due/overdue tasks, upcoming meetings, follow-ups, and target milestones.
 
 ## 7. External Integrations
@@ -106,4 +106,4 @@ Organized into logical domains in PostgreSQL:
 - **SMTP Email** (`backend/src/modules/email/`): `nodemailer` configured via DB `EmailSetting` (`email_settings`), used for notifications and invoice delivery.
 - **WhatsApp Cloud API** (`backend/src/modules/whatsapp/`): Configured via `WhatsAppSetting` (`whatsapp_settings`) for alerts and invoice sharing.
 - **Facebook Lead Ads** (`backend/src/modules/facebook/`): Webhook at `/api/v1/webhooks/facebook` (uses raw request body verification) + OAuth/page settings stored in `FacebookSetting` (`facebook_settings`).
-- **PDF & Spreadsheet Processing**: `pdfkit` for backend PDF generation (e.g., invoices); `xlsx` on backend & frontend for spreadsheet import/export; browser `window.print()` for Offer Letter and Salary Slip PDF/print rendering.
+- **PDF & Spreadsheet Processing**: `pdfkit` for backend PDF generation (e.g., invoices, offer letters); `xlsx` on backend & frontend for spreadsheet import/export; browser `window.print()` for Offer Letter and Salary Slip print/PDF rendering.

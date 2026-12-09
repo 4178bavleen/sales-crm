@@ -25,14 +25,12 @@ import {
   Check,
 } from "lucide-react";
 import type {
-  CreateUserInput,
   UserRow,
   UserUpdateValues,
   UsersFilterState,
 } from "../../types/user";
 import {
   fetchUsers,
-  createUser as createUserApi,
   updateUser as updateUserApi,
   deleteUser as deleteUserApi,
   employeeJoiningDate,
@@ -250,12 +248,6 @@ export default function UsersPage() {
   }, [users]);
 
   // Handlers
-  async function handleCreateUser(data: CreateUserInput) {
-    const created = await createUserApi(data);
-    setUsers((prev) => [created, ...prev]);
-    showToast("success", `Employee "${created.name}" added successfully.`);
-  }
-
   async function handleEditUser(id: number, data: UserUpdateValues) {
     const updated = await updateUserApi(id, data);
     setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
@@ -421,11 +413,7 @@ export default function UsersPage() {
 
           <button
             type="button"
-            onClick={() => {
-              setEditingUser(null);
-              setFormMode("create");
-              setFormOpen(true);
-            }}
+            onClick={() => navigate("/employees/new")}
             className="inline-flex items-center gap-2 rounded-xl bg-[#1d61e7] px-4 py-2 text-xs font-semibold text-white shadow-md shadow-blue-600/25 hover:bg-blue-700 transition cursor-pointer"
           >
             <UserPlus size={15} />
@@ -952,7 +940,7 @@ export default function UsersPage() {
                           <div className="flex items-center justify-end gap-1">
                             <button type="button" onClick={(e) => { e.stopPropagation(); navigate(`/employees/${user.id}`); }} title="View employee details" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer"><Eye size={15} /></button>
                             <button type="button" onClick={(e) => { e.stopPropagation(); setEditingUser(user); setFormMode("edit"); setFormOpen(true); }} title="Edit employee & role" className="rounded-lg p-1.5 text-slate-400 hover:bg-blue-50 hover:text-blue-600 transition cursor-pointer"><Pencil size={15} /></button>
-                            <button type="button" onClick={(e) => { e.stopPropagation(); setUserToDelete(user); setDeleteOpen(true); }} disabled={isSelf} title={isSelf ? "Cannot delete own account" : "Deactivate & remove employee"} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"><Trash2 size={15} /></button>
+                            <button type="button" onClick={(e) => { e.stopPropagation(); setUserToDelete(user); setDeleteOpen(true); }} disabled={isSelf} title={isSelf ? "Cannot delete own account" : "Permanently delete employee"} className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"><Trash2 size={15} /></button>
                           </div>
                         </td>
                       )}
@@ -1099,7 +1087,7 @@ export default function UsersPage() {
         )}
       </div>
 
-      {/* Add / Edit Employee Modal */}
+      {/* Edit Employee Modal */}
       {formOpen && (
         <UserFormDialog
           mode={formMode}
@@ -1110,7 +1098,6 @@ export default function UsersPage() {
             setFormOpen(false);
             setEditingUser(null);
           }}
-          onSubmitCreate={handleCreateUser}
           onSubmitEdit={handleEditUser}
         />
       )}

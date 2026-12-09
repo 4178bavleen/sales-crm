@@ -120,7 +120,14 @@ export interface EmployeeOption {
   employeeCode?: string | null;
   designationTitle?: string | null;
   departmentId?: number | null;
+  departmentName?: string | null;
   designationId?: number | null;
+  managerId?: number | null;
+  managerName?: string | null;
+  salary?: number | null;
+  shiftStart?: string | null;
+  shiftEnd?: string | null;
+  workLocation?: string | null;
 }
 
 export interface OfferLetterStats {
