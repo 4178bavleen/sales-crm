@@ -56,6 +56,53 @@ import UserDeleteDialog from "../../components/ui/UserDeleteDialog";
 import UserDetailDialog from "../../components/ui/UserDetailDialog";
 import EmployeeRolesPanel from "./EmployeeRolesPanel";
 
+function StatusToggle({
+  isActive,
+  isLoading,
+  disabled,
+  onToggle,
+  title,
+}: {
+  isActive: boolean;
+  isLoading: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+  title?: string;
+}) {
+  return (
+    <div
+      className="inline-flex items-center gap-2"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <button
+        type="button"
+        role="switch"
+        aria-checked={isActive}
+        aria-label={isActive ? "Deactivate employee" : "Activate employee"}
+        title={title}
+        disabled={disabled || isLoading}
+        onClick={onToggle}
+        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-not-allowed disabled:opacity-50 ${
+          isActive ? "bg-emerald-500" : "bg-slate-300"
+        }`}
+      >
+        <span
+          className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
+            isActive ? "translate-x-4" : "translate-x-0"
+          }`}
+        />
+      </button>
+      <span
+        className={`text-[11px] font-semibold ${
+          isActive ? "text-emerald-700" : "text-slate-500"
+        }`}
+      >
+        {isLoading ? "Saving…" : isActive ? "Active" : "Inactive"}
+      </span>
+    </div>
+  );
+}
+
 export default function UsersPage() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<"employees" | "roles">("employees");
@@ -894,32 +941,17 @@ export default function UsersPage() {
                       {/* Status Toggle */}
                       {!hiddenColumns.includes("status") && (
                         <td className="px-4 py-3">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleActive(user)}
-                            disabled={isSelf || isToggling}
+                          <StatusToggle
+                            isActive={user.isActive}
+                            isLoading={isToggling}
+                            disabled={isSelf}
+                            onToggle={() => handleToggleActive(user)}
                             title={
                               isSelf
                                 ? "Cannot deactivate own account"
                                 : `Click to ${user.isActive ? "deactivate" : "activate"}`
                             }
-                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
-                              user.isActive
-                                ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                            }`}
-                          >
-                            {isToggling ? (
-                              <Loader2 size={11} className="animate-spin text-slate-500" />
-                            ) : (
-                              <span
-                                className={`h-1.5 w-1.5 rounded-full ${
-                                  user.isActive ? "bg-emerald-500" : "bg-slate-400"
-                                }`}
-                              />
-                            )}
-                            <span>{user.isActive ? "Active" : "Inactive"}</span>
-                          </button>
+                          />
                         </td>
                       )}
 
@@ -990,28 +1022,18 @@ export default function UsersPage() {
                         </div>
                       </div>
 
-                      {/* Status pill */}
-                      <button
-                        type="button"
-                        onClick={() => handleToggleActive(user)}
-                        disabled={isSelf || isToggling}
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition disabled:cursor-not-allowed ${
-                          user.isActive
-                            ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                        }`}
-                      >
-                        {isToggling ? (
-                          <Loader2 size={10} className="animate-spin" />
-                        ) : (
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${
-                              user.isActive ? "bg-emerald-500" : "bg-slate-400"
-                            }`}
-                          />
-                        )}
-                        <span>{user.isActive ? "Active" : "Inactive"}</span>
-                      </button>
+                      {/* Status toggle */}
+                      <StatusToggle
+                        isActive={user.isActive}
+                        isLoading={isToggling}
+                        disabled={isSelf}
+                        onToggle={() => handleToggleActive(user)}
+                        title={
+                          isSelf
+                            ? "Cannot deactivate own account"
+                            : `Click to ${user.isActive ? "deactivate" : "activate"}`
+                        }
+                      />
                     </div>
 
                     {/* Role */}

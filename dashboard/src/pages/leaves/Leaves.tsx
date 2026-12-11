@@ -278,7 +278,7 @@ export default function Leaves() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 sm:justify-end">
           {canManageLeaves && (
             <button
               type="button"
@@ -342,7 +342,7 @@ export default function Leaves() {
 
       {/* KPI Cards Row (Global StatCard component with progress visual and no sparkline graph) */}
       {stats && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
           {stats.policies && stats.policies.length > 0 ? (
             stats.policies
               .filter((p) => p.quota > 0 || p.usedDays > 0)
@@ -481,7 +481,7 @@ export default function Leaves() {
       {/* Main Content Box with Role-Aware Tabs */}
       <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
         {/* Navigation Tabs */}
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 pt-3 bg-slate-50/40">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 pt-3 bg-slate-50/40 sm:px-6">
           <div className="flex gap-2">
             <button
               type="button"
@@ -525,10 +525,10 @@ export default function Leaves() {
         </div>
 
         {/* Filter Toolbar */}
-        <div className="p-4 border-b border-slate-100 bg-white flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        <div className="p-4 border-b border-slate-100 bg-white flex flex-col md:flex-row md:flex-wrap items-stretch md:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Search */}
-            <div className="relative min-w-[200px]">
+            <div className="relative w-full sm:w-auto sm:min-w-[200px]">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 h-3.5 w-3.5" />
               <input
                 type="text"
@@ -602,7 +602,7 @@ export default function Leaves() {
             )}
           </div>
 
-          <div className="text-xs text-slate-500 font-medium">
+          <div className="whitespace-nowrap text-xs text-slate-500 font-medium">
             Showing <span className="font-bold text-slate-800">{leaves.length}</span> of{" "}
             <span className="font-bold text-slate-800">{totalCount}</span> entries
           </div>
@@ -639,7 +639,170 @@ export default function Leaves() {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            {/* Card layout for small & medium screens */}
+            <div className="divide-y divide-slate-100 lg:hidden">
+              {leaves.map((leave, idx) => {
+                const typeInfo = getLeaveTypeDetails(leave.leaveType);
+                const statusInfo = getLeaveStatusBadge(leave.status);
+                const days = calculateDaysBetween(leave.startDate, leave.endDate);
+                const isPending = leave.status === "PENDING";
+                const isProcessing = actionLoadingId === leave.id;
+
+                return (
+                  <div key={leave.id} className="space-y-3 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-[11px] text-slate-400">
+                          #{(page - 1) * 15 + idx + 1}
+                        </span>
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${typeInfo.badgeClass}`}
+                        >
+                          {typeInfo.label}
+                        </span>
+                      </div>
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${statusInfo.badgeClass}`}
+                      >
+                        {leave.status === "APPROVED" && (
+                          <CheckCircle2 size={12} className="text-emerald-600" />
+                        )}
+                        {leave.status === "REJECTED" && (
+                          <XCircle size={12} className="text-rose-600" />
+                        )}
+                        {leave.status === "PENDING" && (
+                          <Clock size={12} className="text-amber-600" />
+                        )}
+                        <span>{statusInfo.label}</span>
+                      </span>
+                    </div>
+
+                    {activeTab === "approvals" && (
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-xs font-bold text-slate-700">
+                          {leave.user?.name?.slice(0, 2).toUpperCase() || "EM"}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-semibold text-slate-900">
+                            {leave.user?.name}
+                          </div>
+                          <div className="truncate text-[11px] text-slate-500">
+                            {leave.user?.employeeProfile?.employeeCode ||
+                              leave.user?.email}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-slate-800">
+                        <span>
+                          {formatLeaveDate(leave.startDate)} — {formatLeaveDate(leave.endDate)}
+                        </span>
+                        <span className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-700">
+                          {days} {days === 1 ? "day" : "days"}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-slate-400">
+                        Applied on {formatLeaveDate(leave.createdAt)}
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="text-xs leading-relaxed text-slate-700">
+                        {leave.reason}
+                      </p>
+                      {leave.rejectionReason && (
+                        <div className="mt-1 rounded-md border border-rose-100 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700">
+                          Rejection Note: {leave.rejectionReason}
+                        </div>
+                      )}
+                    </div>
+
+                    {activeTab === "my" && (
+                      <div className="text-[11px] text-slate-500">
+                        {leave.approvedBy ? (
+                          <span>
+                            Reviewed by{" "}
+                            <span className="font-medium text-slate-800">
+                              {leave.approvedBy.name}
+                            </span>
+                            {leave.approvedAt
+                              ? ` • ${formatLeaveDate(leave.approvedAt)}`
+                              : ""}
+                          </span>
+                        ) : (
+                          <span className="italic text-slate-400">Not reviewed yet</span>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
+                      {leave.documentName && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDocument(leave)}
+                          className="mr-auto inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100"
+                        >
+                          <Paperclip size={12} className="text-slate-500" />
+                          <span>
+                            {leave.leaveType === "SICK" ? "Prescription" : "Attachment"}
+                          </span>
+                          <Eye size={12} className="opacity-70" />
+                        </button>
+                      )}
+
+                      {activeTab === "my" ? (
+                        isPending ? (
+                          <button
+                            type="button"
+                            onClick={() => handleCancelLeave(leave.id)}
+                            disabled={isProcessing}
+                            className="text-xs font-semibold text-rose-600 transition hover:text-rose-800 disabled:opacity-50"
+                          >
+                            {isProcessing ? "Cancelling..." : "Cancel"}
+                          </button>
+                        ) : (
+                          <span className="text-[11px] italic text-slate-400">—</span>
+                        )
+                      ) : isPending ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleApprove(leave.id)}
+                            disabled={isProcessing}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            <Check size={12} />
+                            <span>Approve</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRejectModalState({
+                                leaveId: leave.id,
+                                employeeName: leave.user?.name || "Employee",
+                              })
+                            }
+                            disabled={isProcessing}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-600 transition hover:border-rose-200 hover:bg-rose-50 disabled:opacity-50"
+                          >
+                            <X size={12} />
+                            <span>Reject</span>
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-[11px] italic text-slate-400">Reviewed</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Table layout for large screens */}
+            <div className="hidden overflow-x-auto lg:block">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-slate-700 font-semibold uppercase tracking-wider text-[11px]">
@@ -878,12 +1041,13 @@ export default function Leaves() {
                 })}
               </tbody>
             </table>
-          </div>
+            </div>
+          </>
         )}
 
         {/* Pagination Bar */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3.5 bg-slate-50/30 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-3.5 bg-slate-50/30 text-xs sm:px-6">
             <span className="text-slate-500">
               Page <span className="font-semibold text-slate-800">{page}</span> of{" "}
               <span className="font-semibold text-slate-800">{totalPages}</span>

@@ -5,6 +5,7 @@ import EmployeeProfileDocumentsTab from '../employee-documents/EmployeeProfileDo
 import type { EmployeeDetailOptions, EmployeeDetailUser, EmployeeProfileDetails } from '../../types/employeeDetail'
 import { createEmployeeWithDetails, fetchEmployeeDetail, fetchEmployeeDetailOptions, saveEmployeeBank, saveEmployeeCompany, saveEmployeePersonal, uploadEmployeeAvatar, uploadEmployeeIdCard } from '../../lib/employeeDetails'
 import { roleLabel } from '../../lib/users'
+import { fetchRoles } from '../../lib/permissions'
 import { API_URL } from '../../lib/endpoints'
 
 function generateTempPassword(): string {
@@ -89,6 +90,7 @@ export default function EmployeeDetails() {
   const [company, setCompany] = useState<Record<string, string>>({ employmentType: 'FULL_TIME', employmentStatus: 'ACTIVE' })
   const [options, setOptions] = useState<EmployeeDetailOptions>({ departments: [], designations: [], managers: [], roles: [] })
   const [customDepartmentMode, setCustomDepartmentMode] = useState(false)
+  const [roleOptions, setRoleOptions] = useState<Array<{ id: number; name: string }>>([])
   const [showPassword, setShowPassword] = useState(false)
   const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null)
   const [pendingAvatarPreview, setPendingAvatarPreview] = useState<string>('')
@@ -141,12 +143,17 @@ export default function EmployeeDetails() {
       try {
         setLoading(true)
         if (isCreateMode) {
-          const opts = await fetchEmployeeDetailOptions().catch(() => ({ departments: [], designations: [], managers: [], roles: [] }))
+          const [opts, roles] = await Promise.all([
+            fetchEmployeeDetailOptions().catch(() => ({ departments: [], designations: [], managers: [], roles: [] })),
+            fetchRoles().catch(() => []),
+          ])
           if (!active) return
+          const availableRoles = roles.length > 0 ? roles : (opts.roles ?? [])
           setOptions(opts)
+          setRoleOptions(availableRoles)
           const preferredRole =
-            opts.roles?.find((r) => r.name === 'SALES_EMPLOYEE')?.name ??
-            opts.roles?.[0]?.name ??
+            availableRoles.find((r) => r.name === 'SALES_EMPLOYEE')?.name ??
+            availableRoles[0]?.name ??
             'SALES_EMPLOYEE'
           setUser(null)
           setPersonal({ roleName: preferredRole, password: '' })
@@ -157,12 +164,14 @@ export default function EmployeeDetails() {
           setPendingIdCardFile(null)
           setTab('personal')
         } else {
-          const [detail, opts] = await Promise.all([
+          const [detail, opts, roles] = await Promise.all([
             fetchEmployeeDetail(userId),
             fetchEmployeeDetailOptions().catch(() => ({ departments: [], designations: [], managers: [], roles: [] })),
+            fetchRoles().catch(() => []),
           ])
           if (!active) return
           setOptions(opts)
+          setRoleOptions(roles.length > 0 ? roles : (opts.roles ?? []))
           hydrate(detail)
         }
       }
@@ -251,6 +260,11 @@ export default function EmployeeDetails() {
     catch (e: any) { setMsg({ type: 'error', text: e.message || 'Save failed' }) }
     finally { setSaving(false) }
   }
+
+  const designationOptions = roleOptions.map((r) => roleLabel(r.name))
+  const currentDesignation = company.designation || ''
+  const hasLegacyDesignation =
+    currentDesignation.length > 0 && !designationOptions.includes(currentDesignation)
 
   if (loading) return <div className="p-6 text-sm text-slate-500">Loading employee details...</div>
   if (!isCreateMode && !user) return <div className="p-6 text-sm text-rose-600">Employee not found.</div>
@@ -347,8 +361,8 @@ export default function EmployeeDetails() {
                     value={personal.roleName || 'SALES_EMPLOYEE'}
                     onChange={(e) => setPersonal({ ...personal, roleName: e.target.value })}
                   >
-                    {(options.roles && options.roles.length > 0
-                      ? options.roles
+                    {(roleOptions.length > 0
+                      ? roleOptions
                       : [{ id: 0, name: 'SALES_EMPLOYEE' }]
                     ).map((r) => (
                       <option key={r.name} value={r.name}>{roleLabel(r.name)}</option>
@@ -446,22 +460,21 @@ export default function EmployeeDetails() {
                 />
               )}
             </div>
-            <div>
+            <div className="space-y-2">
               <label className={labelCls}>Designation / Role</label>
-              <input
+              <select
                 className={inputCls}
-                list="employee-designation-suggestions"
                 value={company.designation || ''}
                 onChange={(e) => setCompany({ ...company, designation: e.target.value })}
-                placeholder="e.g. Sales Executive"
-              />
-              {options.designations.length > 0 && (
-                <datalist id="employee-designation-suggestions">
-                  {options.designations.map((d) => (
-                    <option key={d.id} value={d.name} />
-                  ))}
-                </datalist>
-              )}
+              >
+                <option value="">-- Select Designation / Role --</option>
+                {designationOptions.map((label) => (
+                  <option key={label} value={label}>{label}</option>
+                ))}
+                {hasLegacyDesignation && (
+                  <option value={company.designation}>{company.designation}</option>
+                )}
+              </select>
             </div>
             <div>
               <label className={labelCls}>Reporting Manager</label>

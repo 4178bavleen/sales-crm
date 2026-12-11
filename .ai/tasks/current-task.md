@@ -3,7 +3,7 @@
 - **Task Title**: None
 - **Objective**: No active task assigned yet.
 - **Status**: READY FOR NEW TASK
-- **Background**: The `.ai/` documentation and `AGENTS.md` entry point are up to date.
+- **Background**: The `.ai/` documentation and `AGENTS.md` entry point are up to date. Recent completed tasks archived under `.ai/tasks/completed/`.
 - **Scope**: N/A
 - **Files / Modules Affected**: None
 - **Implementation Plan**:
