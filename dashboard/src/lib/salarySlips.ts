@@ -3,6 +3,8 @@ import { getSession } from "./auth";
 import { ENDPOINTS } from "./endpoints";
 import { roleLabel, roleNames } from "./users";
 import type {
+  GenerateMonthlyPayrollResponse,
+  MyPayrollTrackerResponse,
   SalaryPaymentMethod,
   SalarySlipAttendanceSummary,
   SalarySlipData,
@@ -119,36 +121,17 @@ export function monthPeriodStrings(payMonth: number, payYear: number) {
   };
 }
 
-export function defaultItemsForSalary(monthlySalary = 25000): SalarySlipItem[] {
+export function defaultItemsForSalary(monthlySalary = 0): SalarySlipItem[] {
   const safe = Math.max(0, Number(monthlySalary) || 0);
-  const basic = Math.round(safe * 0.5);
-  const hra = Math.round(safe * 0.3);
-  const special = Math.max(0, safe - basic - hra);
 
   return [
     {
       id: createUid("earn"),
       type: "EARNING",
       label: "BASIC SALARY",
-      scale: String(basic),
-      amount: basic,
+      scale: String(safe),
+      amount: safe,
       sortOrder: 0,
-    },
-    {
-      id: createUid("earn"),
-      type: "EARNING",
-      label: "House Rent Allowance (HRA)",
-      scale: String(hra),
-      amount: hra,
-      sortOrder: 1,
-    },
-    {
-      id: createUid("earn"),
-      type: "EARNING",
-      label: "Conveyance & Special Allowance",
-      scale: String(special),
-      amount: special,
-      sortOrder: 2,
     },
     {
       id: createUid("ded"),
@@ -157,14 +140,6 @@ export function defaultItemsForSalary(monthlySalary = 25000): SalarySlipItem[] {
       scale: "NA",
       amount: 0,
       sortOrder: 0,
-    },
-    {
-      id: createUid("ded"),
-      type: "DEDUCTION",
-      label: "Professional Tax / TDS",
-      scale: "NA",
-      amount: 0,
-      sortOrder: 1,
     },
   ];
 }
@@ -250,7 +225,7 @@ export function createDefaultSalarySlip(
   const payMonth = month ?? now.getMonth() + 1;
   const payYear = year ?? now.getFullYear();
   const { periodStart, periodEnd, daysInMonth } = monthPeriodStrings(payMonth, payYear);
-  const items = defaultItemsForSalary(25000);
+  const items = defaultItemsForSalary(0);
   const totals = computeSlipTotals(items);
 
   return {
@@ -568,6 +543,97 @@ export async function deleteSalarySlipApi(id: number): Promise<void> {
     method: "DELETE",
     token,
   });
+}
+
+export async function generateMonthlyPayrollApi(payload: {
+  payMonth: number;
+  payYear: number;
+  status?: "DRAFT" | "ISSUED";
+  issueDate?: string;
+  employeeIds?: number[];
+}): Promise<GenerateMonthlyPayrollResponse> {
+  const token = getAuthToken();
+  return request<GenerateMonthlyPayrollResponse>(ENDPOINTS.salarySlips.generateMonthly, {
+    method: "POST",
+    token,
+    body: payload,
+  });
+}
+
+export async function syncSalarySlipLopApi(id: number): Promise<SalarySlipData> {
+  const token = getAuthToken();
+  return request<SalarySlipData>(ENDPOINTS.salarySlips.syncLop(id), {
+    method: "POST",
+    token,
+  });
+}
+
+export async function fetchMyPayrollTracker(
+  payMonth?: number,
+  payYear?: number,
+): Promise<MyPayrollTrackerResponse> {
+  const token = getAuthToken();
+  const qs = new URLSearchParams();
+  if (payMonth) qs.set("payMonth", String(payMonth));
+  if (payYear) qs.set("payYear", String(payYear));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return request<MyPayrollTrackerResponse>(
+    `${ENDPOINTS.salarySlips.myTracker}${suffix}`,
+    { token },
+  );
+}
+
+export async function fetchEmployeePayrollTracker(
+  employeeId: number,
+  payMonth: number,
+  payYear: number,
+): Promise<MyPayrollTrackerResponse> {
+  const token = getAuthToken();
+  const qs = new URLSearchParams({
+    employeeId: String(employeeId),
+    payMonth: String(payMonth),
+    payYear: String(payYear),
+  });
+  return request<MyPayrollTrackerResponse>(
+    `${ENDPOINTS.salarySlips.employeeTracker}?${qs.toString()}`,
+    { token },
+  );
+}
+
+export async function fetchMySalarySlips(): Promise<SalarySlipData[]> {
+  const token = getAuthToken();
+  return request<SalarySlipData[]>(ENDPOINTS.salarySlips.my, { token });
+}
+
+export async function fetchMySalarySlipById(id: number): Promise<SalarySlipData> {
+  const token = getAuthToken();
+  return request<SalarySlipData>(ENDPOINTS.salarySlips.myById(id), { token });
+}
+
+export function applyLopDeductionToItems(
+  items: SalarySlipItem[],
+  lopDays: number,
+  lopDeduction: number,
+): SalarySlipItem[] {
+  const isLopLabel = (label: string) => /loss of pay|\blwp\b|\blop\b/i.test(label);
+  const filtered = items.filter((item) => !(item.type === "DEDUCTION" && isLopLabel(item.label)));
+
+  if (lopDays <= 0 || lopDeduction <= 0) {
+    return filtered;
+  }
+
+  const earnings = filtered.filter((i) => i.type === "EARNING");
+  const otherDeductions = filtered.filter((i) => i.type === "DEDUCTION");
+  const lopItem: SalarySlipItem = {
+    id: createUid("ded-lop"),
+    type: "DEDUCTION",
+    label: "Loss of Pay (LWP)",
+    scale: `${lopDays} day(s)`,
+    amount: Math.round(lopDeduction * 100) / 100,
+    sortOrder: 0,
+  };
+
+  return [...earnings, lopItem, ...otherDeductions];
 }
 
 export function extractSalaryDesignationLabels(

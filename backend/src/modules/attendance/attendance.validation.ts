@@ -28,16 +28,22 @@ const timeSchema = z
   .trim()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM format')
 
+const monthSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use YYYY-MM format')
+
 export const attendanceIdSchema = z.coerce.number().int().positive()
 
 export const listAttendanceSchema = z
   .object({
     page: z.coerce.number().int().min(1).default(1),
-    limit: z.coerce.number().int().min(1).max(100).default(20),
+    limit: z.coerce.number().int().min(1).max(500).default(20),
     date: dateSchema.optional(),
     from: dateSchema.optional(),
     to: dateSchema.optional(),
     userId: z.coerce.number().int().positive().optional(),
+    departmentId: z.coerce.number().int().positive().optional(),
     status: z.enum(ATTENDANCE_STATUSES).optional(),
     search: z.string().trim().max(100).optional(),
   })
@@ -45,6 +51,19 @@ export const listAttendanceSchema = z
     message: 'From date must be before to date',
     path: ['to'],
   })
+
+export const monthlyAttendanceSchema = z.object({
+  month: monthSchema,
+  userId: z.coerce.number().int().positive().optional(),
+  departmentId: z.coerce.number().int().positive().optional(),
+  search: z.string().trim().max(100).optional(),
+})
+
+export const selfPunchSchema = z.object({
+  date: dateSchema.optional(),
+  time: timeSchema.optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+})
 
 export const createAttendanceSchema = z
   .object({
@@ -78,7 +97,7 @@ export const updateAttendanceSchema = z
 export const bulkAttendanceSchema = z
   .object({
     date: dateSchema,
-    clearUserIds: z.array(z.coerce.number().int().positive()).max(200).optional(),
+    clearUserIds: z.array(z.coerce.number().int().positive()).max(500).optional(),
     records: z
       .array(
         z
@@ -94,7 +113,7 @@ export const bulkAttendanceSchema = z
             { message: 'Check-out time must be after check-in', path: ['checkOut'] },
           ),
       )
-      .max(200),
+      .max(500),
   })
   .refine(
     (data) => data.records.length > 0 || (data.clearUserIds?.length ?? 0) > 0,
@@ -106,6 +125,8 @@ export const bulkAttendanceSchema = z
   )
 
 export type ListAttendanceInput = z.infer<typeof listAttendanceSchema>
+export type MonthlyAttendanceInput = z.infer<typeof monthlyAttendanceSchema>
+export type SelfPunchInput = z.infer<typeof selfPunchSchema>
 export type CreateAttendanceInput = z.infer<typeof createAttendanceSchema>
 export type UpdateAttendanceInput = z.infer<typeof updateAttendanceSchema>
 export type BulkAttendanceInput = z.infer<typeof bulkAttendanceSchema>

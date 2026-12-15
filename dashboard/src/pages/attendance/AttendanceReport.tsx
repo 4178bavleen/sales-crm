@@ -14,6 +14,7 @@ import DataTable, { type DataTableColumn } from "../../components/ui/DataTable";
 import StatCard from "../../components/ui/StatCard";
 import {
   ATTENDANCE_STATUSES,
+  type AttendanceDepartmentOption,
   type AttendanceEmployeeOption,
   type AttendanceFilters,
   type AttendanceRecord,
@@ -48,9 +49,10 @@ const initialFilters: AttendanceFilters = {
 
 type AttendanceReportProps = {
   employees: AttendanceEmployeeOption[];
+  departments: AttendanceDepartmentOption[];
 };
 
-export default function AttendanceReport({ employees }: AttendanceReportProps) {
+export default function AttendanceReport({ employees, departments }: AttendanceReportProps) {
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [summary, setSummary] = useState<AttendanceSummary>(EMPTY_SUMMARY);
   const [pagination, setPagination] = useState({
@@ -295,6 +297,31 @@ export default function AttendanceReport({ employees }: AttendanceReportProps) {
               ))}
             </select>
           </div>
+
+          {departments.length > 0 && (
+            <div className="lg:col-span-2">
+              <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+                Department
+              </label>
+              <select
+                value={filters.departmentId ?? ""}
+                onChange={(event) =>
+                  changeFilter(
+                    "departmentId",
+                    event.target.value ? Number(event.target.value) : undefined,
+                  )
+                }
+                className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
+              >
+                <option value="">All departments</option>
+                {departments.map((department) => (
+                  <option key={department.id} value={department.id}>
+                    {department.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="lg:col-span-2">
             <label className="mb-1 block text-[11px] font-semibold text-slate-500">

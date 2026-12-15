@@ -2,12 +2,15 @@ import { Prisma } from '../../generated/prisma/client.js'
 import { prisma } from '../../config/database.js'
 import { AppError } from '../../common/errors/AppErrors.js'
 import { logAudit } from '../audit/audit.service.js'
+import { syncModulePermissions } from '../permission/permission.service.js'
 import {
   ATTENDANCE_STATUSES,
   type AttendanceStatus,
   type BulkAttendanceInput,
   type CreateAttendanceInput,
   type ListAttendanceInput,
+  type MonthlyAttendanceInput,
+  type SelfPunchInput,
   type UpdateAttendanceInput,
 } from './attendance.validation.js'
 
@@ -42,7 +45,14 @@ const attendanceSelect = {
       name: true,
       email: true,
       role: { select: { name: true } },
-      employeeProfile: { select: { employeeCode: true } },
+      employeeProfile: {
+        select: {
+          employeeCode: true,
+          shiftStart: true,
+          shiftEnd: true,
+          department: { select: { id: true, name: true } },
+        },
+      },
     },
   },
 }
@@ -77,6 +87,58 @@ function minutesBetween(checkIn: string | null, checkOut: string | null): number
   return difference > 0 ? difference : 0
 }
 
+function timeToMinutes(time: string): number | null {
+  const match = time.trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i)
+  if (!match) return null
+  let hour = Number(match[1])
+  const minute = Number(match[2])
+  const meridiem = match[3]?.toUpperCase()
+  if (minute < 0 || minute > 59) return null
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return null
+    if (meridiem === 'PM' && hour !== 12) hour += 12
+    if (meridiem === 'AM' && hour === 12) hour = 0
+  } else if (hour < 0 || hour > 23) {
+    return null
+  }
+  return hour * 60 + minute
+}
+
+const LATE_GRACE_MINUTES = 15
+
+function resolveSelfDate(requestedDate?: string): string {
+  const now = new Date()
+  const serverToday = now.toISOString().slice(0, 10)
+  if (!requestedDate) return serverToday
+
+  const diffDays = Math.abs(
+    (toDate(requestedDate).getTime() - toDate(serverToday).getTime()) / 86_400_000,
+  )
+  if (diffDays > 1) {
+    throw new AttendanceServiceError('Self check-in/out is only allowed for today', 400)
+  }
+  return requestedDate
+}
+
+function resolveSelfTime(requestedTime?: string): string {
+  if (requestedTime) return requestedTime
+  const now = new Date()
+  return `${String(now.getUTCHours()).padStart(2, '0')}:${String(now.getUTCMinutes()).padStart(2, '0')}`
+}
+
+function canViewAllAttendance(viewer?: AttendanceViewer): boolean {
+  if (!viewer) return true
+  if (viewer.role?.toUpperCase() === 'ADMIN') return true
+  const permissions = viewer.permissions ?? []
+  return [
+    'attendance.viewAll',
+    'attendance.manage',
+    'attendance.create',
+    'attendance.edit',
+    'attendance.delete',
+  ].some((code) => permissions.includes(code))
+}
+
 function buildWhere(
   input: ListAttendanceInput,
   viewer?: AttendanceViewer,
@@ -96,26 +158,25 @@ function buildWhere(
   if (input.status) where.status = input.status
 
   const search = input.search?.trim()
+  const userFilter: Prisma.UserWhereInput = {}
   if (search) {
-    where.user = {
-      OR: [
-        { name: { contains: search, mode: 'insensitive' } },
-        { email: { contains: search, mode: 'insensitive' } },
-      ],
+    userFilter.OR = [
+      { name: { contains: search, mode: 'insensitive' } },
+      { email: { contains: search, mode: 'insensitive' } },
+      { employeeProfile: { employeeCode: { contains: search, mode: 'insensitive' } } },
+    ]
+  }
+  if (input.departmentId) {
+    userFilter.employeeProfile = {
+      ...(userFilter.employeeProfile as Prisma.EmployeeProfileWhereInput | undefined),
+      departmentId: input.departmentId,
     }
   }
+  if (Object.keys(userFilter).length > 0) {
+    where.user = userFilter
+  }
 
-  const permissions = viewer?.permissions ?? []
-  const canViewAll =
-    viewer?.role === 'ADMIN' ||
-    [
-      'attendance.viewAll',
-      'attendance.manage',
-      'attendance.create',
-      'attendance.edit',
-      'attendance.delete',
-    ].some((code) => permissions.includes(code))
-  if (viewer && !canViewAll) {
+  if (viewer && !canViewAllAttendance(viewer)) {
     where.userId = viewer.id
   }
 
@@ -159,42 +220,32 @@ export async function ensureAttendancePermissions() {
       ['attendance.manage', 'Full attendance management (view, create, edit and delete)'],
     ] as const
 
-    for (const [code, description] of definitions) {
-      await prisma.permission.upsert({
-        where: { code },
-        update: { description },
-        create: { code, description },
-      })
-    }
+    const { newlyCreatedPermissions } = await syncModulePermissions(definitions)
+    if (newlyCreatedPermissions.length === 0) return
 
-    const permissions = await prisma.permission.findMany({
-      where: { code: { startsWith: 'attendance.' } },
-      select: { id: true, code: true },
-    })
-
-    const allRoles = await prisma.role.findMany({
+    const nonAdminRoles = await prisma.role.findMany({
+      where: { name: { not: 'ADMIN' } },
       select: { id: true, name: true },
     })
 
-    for (const role of allRoles) {
-      const isManager = role.name === 'ADMIN' || role.name === 'SALES_MANAGER'
+    for (const role of nonAdminRoles) {
+      const roleNameUpper = role.name.toUpperCase()
+      const isManager =
+        ['SALES_MANAGER', 'HR_MANAGER', 'HR_ADMIN', 'MANAGER', 'SUPER_ADMIN'].includes(
+          roleNameUpper,
+        ) ||
+        (roleNameUpper.includes('HR') && roleNameUpper.includes('MANAGER'))
       const rolePermissions = isManager
-        ? permissions
-        : permissions.filter((permission) => permission.code === 'attendance.view')
+        ? newlyCreatedPermissions
+        : newlyCreatedPermissions.filter((permission) => permission.code === 'attendance.view')
 
-      for (const permission of rolePermissions) {
-        await prisma.rolePermission.upsert({
-          where: {
-            roleId_permissionId: {
-              roleId: role.id,
-              permissionId: permission.id,
-            },
-          },
-          update: {},
-          create: {
+      if (rolePermissions.length > 0) {
+        await prisma.rolePermission.createMany({
+          data: rolePermissions.map((permission) => ({
             roleId: role.id,
             permissionId: permission.id,
-          },
+          })),
+          skipDuplicates: true,
         })
       }
     }
@@ -205,7 +256,7 @@ export async function ensureAttendancePermissions() {
 
 export async function listAttendance(input: ListAttendanceInput, viewer?: AttendanceViewer) {
   const page = Math.max(1, input.page || 1)
-  const limit = Math.min(100, Math.max(1, input.limit || 20))
+  const limit = Math.min(500, Math.max(1, input.limit || 20))
   const skip = (page - 1) * limit
   const where = buildWhere(input, viewer)
 
@@ -234,34 +285,114 @@ export async function listAttendance(input: ListAttendanceInput, viewer?: Attend
 }
 
 export async function getAttendanceOptions(viewer?: AttendanceViewer) {
-  const permissions = viewer?.permissions ?? []
-  const canViewAll =
-    viewer?.role === 'ADMIN' ||
-    [
-      'attendance.viewAll',
-      'attendance.manage',
-      'attendance.create',
-      'attendance.edit',
-      'attendance.delete',
-    ].some((code) => permissions.includes(code))
+  const canViewAll = canViewAllAttendance(viewer)
+
+  const [employees, departments] = await Promise.all([
+    prisma.user.findMany({
+      where: {
+        deletedAt: null,
+        isActive: true,
+        ...(viewer && !canViewAll ? { id: viewer.id } : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: { select: { name: true } },
+        employeeProfile: {
+          select: {
+            employeeCode: true,
+            shiftStart: true,
+            shiftEnd: true,
+            department: { select: { id: true, name: true } },
+          },
+        },
+      },
+      orderBy: [{ name: 'asc' }],
+    }),
+    prisma.hrDepartment.findMany({
+      select: { id: true, name: true },
+      orderBy: [{ name: 'asc' }],
+    }),
+  ])
+
+  return { employees, departments }
+}
+
+export async function getMonthlyAttendance(
+  input: MonthlyAttendanceInput,
+  viewer?: AttendanceViewer,
+) {
+  const [yearStr, monthStr] = input.month.split('-')
+  const year = Number(yearStr)
+  const month = Number(monthStr)
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  const from = `${input.month}-01`
+  const to = `${input.month}-${String(daysInMonth).padStart(2, '0')}`
+
+  const canViewAll = canViewAllAttendance(viewer)
+  const search = input.search?.trim()
+
+  const employeeWhere: Prisma.UserWhereInput = {
+    deletedAt: null,
+    isActive: true,
+    ...(viewer && !canViewAll ? { id: viewer.id } : {}),
+    ...(input.userId && (!viewer || canViewAll || input.userId === viewer.id)
+      ? { id: input.userId }
+      : {}),
+    ...(input.departmentId
+      ? { employeeProfile: { departmentId: input.departmentId } }
+      : {}),
+    ...(search
+      ? {
+          OR: [
+            { name: { contains: search, mode: 'insensitive' } },
+            { email: { contains: search, mode: 'insensitive' } },
+            { employeeProfile: { employeeCode: { contains: search, mode: 'insensitive' } } },
+          ],
+        }
+      : {}),
+  }
 
   const employees = await prisma.user.findMany({
-    where: {
-      deletedAt: null,
-      isActive: true,
-      ...(viewer && !canViewAll ? { id: viewer.id } : {}),
-    },
+    where: employeeWhere,
     select: {
       id: true,
       name: true,
       email: true,
       role: { select: { name: true } },
-      employeeProfile: { select: { employeeCode: true } },
+      employeeProfile: {
+        select: {
+          employeeCode: true,
+          shiftStart: true,
+          shiftEnd: true,
+          department: { select: { id: true, name: true } },
+        },
+      },
     },
     orderBy: [{ name: 'asc' }],
   })
 
-  return { employees }
+  const employeeIds = employees.map((e) => e.id)
+  const records = employeeIds.length
+    ? await prisma.attendance.findMany({
+        where: {
+          userId: { in: employeeIds },
+          date: { gte: toDate(from), lte: toDate(to) },
+        },
+        select: attendanceSelect,
+        orderBy: [{ date: 'asc' }],
+      })
+    : []
+
+  return {
+    month: input.month,
+    daysInMonth,
+    from,
+    to,
+    employees,
+    records,
+  }
 }
 
 export async function getAttendanceById(id: number, viewer?: AttendanceViewer) {
@@ -274,18 +405,7 @@ export async function getAttendanceById(id: number, viewer?: AttendanceViewer) {
     throw new AttendanceServiceError('Attendance record not found', 404)
   }
 
-  const permissions = viewer?.permissions ?? []
-  const canViewAll =
-    viewer?.role === 'ADMIN' ||
-    [
-      'attendance.viewAll',
-      'attendance.manage',
-      'attendance.create',
-      'attendance.edit',
-      'attendance.delete',
-    ].some((code) => permissions.includes(code))
-
-  if (viewer && !canViewAll && record.userId !== viewer.id) {
+  if (viewer && !canViewAllAttendance(viewer) && record.userId !== viewer.id) {
     throw new AttendanceServiceError('You can only view your own attendance', 403)
   }
 
@@ -336,10 +456,133 @@ export async function createAttendance(input: CreateAttendanceInput, actorId?: n
   }
 }
 
+export async function selfCheckIn(input: SelfPunchInput, viewer: AttendanceViewer) {
+  const dateStr = resolveSelfDate(input.date)
+  const date = toDate(dateStr)
+  const timeStr = resolveSelfTime(input.time)
+
+  const user = await prisma.user.findFirst({
+    where: { id: viewer.id, deletedAt: null, isActive: true },
+    select: {
+      id: true,
+      employeeProfile: { select: { shiftStart: true } },
+    },
+  })
+  if (!user) {
+    throw new AttendanceServiceError('Employee account not found', 404)
+  }
+
+  const existing = await prisma.attendance.findUnique({
+    where: { userId_date: { userId: viewer.id, date } },
+    select: { id: true, checkIn: true, status: true, notes: true },
+  })
+
+  if (existing?.checkIn) {
+    throw new AttendanceServiceError('You have already checked in for this date', 409)
+  }
+
+  if (existing && ['ABSENT', 'LEAVE', 'HOLIDAY', 'WEEKEND'].includes(existing.status)) {
+    throw new AttendanceServiceError(
+      `Attendance for this date is already marked as ${existing.status}`,
+      409,
+    )
+  }
+
+  const checkInMinutes = timeToMinutes(timeStr)
+  const shiftStartMinutes = user.employeeProfile?.shiftStart
+    ? timeToMinutes(user.employeeProfile.shiftStart)
+    : null
+  const status: AttendanceStatus =
+    checkInMinutes !== null &&
+    shiftStartMinutes !== null &&
+    checkInMinutes > shiftStartMinutes + LATE_GRACE_MINUTES
+      ? 'LATE'
+      : 'PRESENT'
+
+  const checkInDate = toTimeDate(dateStr, timeStr)
+  const notesValue = input.notes !== undefined ? input.notes : (existing?.notes ?? null)
+
+  const record = existing
+    ? await prisma.attendance.update({
+        where: { id: existing.id },
+        data: { checkIn: checkInDate, status, notes: notesValue },
+        select: attendanceSelect,
+      })
+    : await prisma.attendance.create({
+        data: {
+          userId: viewer.id,
+          date,
+          checkIn: checkInDate,
+          status,
+          workingMinutes: 0,
+          notes: notesValue,
+        },
+        select: attendanceSelect,
+      })
+
+  await logAudit({
+    actorId: viewer.id,
+    action: 'SELF_CHECK_IN',
+    entityType: 'ATTENDANCE',
+    entityId: record.id,
+    after: { date: dateStr, checkIn: timeStr, status },
+  })
+
+  return record
+}
+
+export async function selfCheckOut(input: SelfPunchInput, viewer: AttendanceViewer) {
+  const dateStr = resolveSelfDate(input.date)
+  const date = toDate(dateStr)
+  const timeStr = resolveSelfTime(input.time)
+
+  const existing = await prisma.attendance.findUnique({
+    where: { userId_date: { userId: viewer.id, date } },
+    select: { id: true, checkIn: true, checkOut: true, status: true, notes: true },
+  })
+
+  if (!existing || !existing.checkIn) {
+    throw new AttendanceServiceError('Please check in before checking out', 400)
+  }
+
+  if (existing.checkOut) {
+    throw new AttendanceServiceError('You have already checked out for this date', 409)
+  }
+
+  const checkInTime = formatTime(existing.checkIn)
+  if (checkInTime && timeStr < checkInTime) {
+    throw new AttendanceServiceError('Check-out time must be after check-in', 400)
+  }
+
+  const workingMinutes = minutesBetween(checkInTime, timeStr)
+  const notesValue = input.notes !== undefined ? input.notes : existing.notes
+
+  const updated = await prisma.attendance.update({
+    where: { id: existing.id },
+    data: {
+      checkOut: toTimeDate(dateStr, timeStr),
+      workingMinutes,
+      notes: notesValue,
+    },
+    select: attendanceSelect,
+  })
+
+  await logAudit({
+    actorId: viewer.id,
+    action: 'SELF_CHECK_OUT',
+    entityType: 'ATTENDANCE',
+    entityId: updated.id,
+    after: { date: dateStr, checkOut: timeStr, workingMinutes },
+  })
+
+  return updated
+}
+
 export async function saveBulkAttendance(
   input: BulkAttendanceInput,
-  actorId?: number,
+  viewer?: AttendanceViewer,
 ) {
+  const actorId = viewer?.id
   const date = toDate(input.date)
   const requestedUserIds = [
     ...input.records.map((record) => record.userId),
@@ -353,6 +596,47 @@ export async function saveBulkAttendance(
     })
     if (employeeCount !== uniqueUserIds.length) {
       throw new AttendanceServiceError('One or more selected employees were not found', 404)
+    }
+  }
+
+  const isAdminOrManage =
+    !viewer ||
+    viewer.role?.toUpperCase() === 'ADMIN' ||
+    (viewer.permissions ?? []).includes('attendance.manage')
+
+  if (!isAdminOrManage) {
+    const perms = viewer.permissions ?? []
+    if (input.clearUserIds?.length && !perms.includes('attendance.delete')) {
+      throw new AttendanceServiceError(
+        'You do not have permission to clear attendance records',
+        403,
+      )
+    }
+
+    if (input.records.length) {
+      const existingRows = await prisma.attendance.findMany({
+        where: {
+          date,
+          userId: { in: input.records.map((r) => r.userId) },
+        },
+        select: { userId: true },
+      })
+      const existingUserIds = new Set(existingRows.map((r) => r.userId))
+      const needsCreate = input.records.some((r) => !existingUserIds.has(r.userId))
+      const needsEdit = input.records.some((r) => existingUserIds.has(r.userId))
+
+      if (needsCreate && !perms.includes('attendance.create')) {
+        throw new AttendanceServiceError(
+          'You do not have permission to create new attendance records',
+          403,
+        )
+      }
+      if (needsEdit && !perms.includes('attendance.edit')) {
+        throw new AttendanceServiceError(
+          'You do not have permission to edit existing attendance records',
+          403,
+        )
+      }
     }
   }
 

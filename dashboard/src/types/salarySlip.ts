@@ -119,6 +119,17 @@ export interface SalarySlipEmployeeOption {
   bankAccountNumber?: string | null;
   bankIfscCode?: string | null;
   salary?: number | null;
+  payrollSummary?: {
+    totalDays: number;
+    paidDays: number;
+    lopDays: number;
+    lwpLeaveDays: number;
+    absentDays: number;
+    halfDays: number;
+    perDayRate: number;
+    lopDeduction: number;
+    estimatedNetPay: number;
+  };
 }
 
 export interface SalarySlipStats {
@@ -140,9 +151,61 @@ export interface SalarySlipOptionsResponse {
   nextSlipNumber: string;
 }
 
+export interface PayrollBreakdownEvent {
+  date: string;
+  endDate?: string;
+  type: "LWP_LEAVE" | "PAID_LEAVE" | "ABSENT" | "HALF_DAY" | "PENDING_LWP";
+  label: string;
+  days: number;
+  impactAmount: number;
+}
+
 export interface SalarySlipAttendanceSummary {
   totalDays: number;
   paidDays: number;
   lopDays: number;
+  lwpLeaveDays?: number;
+  paidLeaveDays?: number;
+  absentDays?: number;
+  halfDays?: number;
+  presentDays?: number;
+  monthlySalary?: number | null;
+  perDayRate?: number;
+  lopDeduction?: number;
+  estimatedNetPay?: number;
+  pendingLwpDays?: number;
+  pendingLopDeduction?: number;
+  netPayIfPendingApproved?: number;
   attendanceRecordsCount: number;
+  breakdown?: PayrollBreakdownEvent[];
+}
+
+export interface MyPayrollTrackerResponse {
+  payMonth: number;
+  payYear: number;
+  periodStart: string;
+  periodEnd: string;
+  employee: {
+    id: number;
+    name: string;
+    email: string;
+    employeeCode: string | null;
+    departmentName: string | null;
+    designation: string | null;
+    joiningDate: string | null;
+    bankName: string | null;
+    bankAccountNumber: string | null;
+    bankIfscCode: string | null;
+    salary: number | null;
+  };
+  payroll: SalarySlipAttendanceSummary;
+  leaveStats: import("./leave").LeaveStats;
+  officialSlip: SalarySlipData | null;
+}
+
+export interface GenerateMonthlyPayrollResponse {
+  createdCount: number;
+  skippedCount: number;
+  createdSlips: SalarySlipData[];
+  skippedEmployees: Array<{ id: number; name: string; reason: string }>;
 }

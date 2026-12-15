@@ -11,6 +11,7 @@ import {
   CalendarOff,
   ScrollText,
   Banknote,
+  Wallet,
   PhoneCall,
   Calendar,
   GitFork,
@@ -43,6 +44,8 @@ interface NavItem {
   aliases?: string[];
   /** When true, the item is only shown to users with the ADMIN role. */
   adminOnly?: boolean;
+  /** When true, the item is hidden for ADMIN role (employee self-service only). */
+  hideForAdmin?: boolean;
   /** Dynamic permission code or codes required to view this item */
   permission?: string | string[];
 }
@@ -128,7 +131,14 @@ const navSections: NavSection[] = [
         path: "/attendance",
         icon: CalendarCheck2,
         aliases: ["/employee-attendance", "/attendance-management"],
-        permission: "attendance.view",
+        permission: [
+          "attendance.view",
+          "attendance.viewAll",
+          "attendance.manage",
+          "attendance.create",
+          "attendance.edit",
+          "attendance.delete",
+        ],
       },
       {
         name: "Leave Requests",
@@ -143,6 +153,14 @@ const navSections: NavSection[] = [
         icon: FileCheck2,
         aliases: ["/hr-documents", "/hrms/documents"],
         permission: ["employee_documents.view", "employee_documents.manage"],
+      },
+      {
+        name: "My Payroll",
+        path: "/my-payroll",
+        icon: Wallet,
+        aliases: ["/my-salary"],
+        hideForAdmin: true,
+        permission: ["salary_slips.view_own", "salary_slips.view"],
       },
     ],
   },
@@ -161,13 +179,13 @@ const navSections: NavSection[] = [
   },
   {
     key: "salary-slips",
-    title: "MANAGE SALARY SLIPS",
+    title: "PAYROLL MANAGEMENT",
     items: [
       {
-        name: "All Salary Slips",
+        name: "Payroll & Salary Slips",
         path: "/salary-slips",
         icon: Banknote,
-        aliases: ["/salary-slip", "/hrms/salary-slips"],
+        aliases: ["/payroll", "/salary-slip", "/hrms/salary-slips"],
         permission: "salary_slips.view",
       },
     ],
@@ -291,8 +309,11 @@ export default function Sidebar() {
       {/* Navigation */}
       <nav className="flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-3 py-4 [&::-webkit-scrollbar]:hidden">
         {navSections.map((section) => {
-          const visibleItems = section.items.filter((item) =>
-            hasPermission(item.permission, item.adminOnly)
+          const isAdminUser = session?.user?.role?.toUpperCase() === "ADMIN";
+          const visibleItems = section.items.filter(
+            (item) =>
+              !(item.hideForAdmin && isAdminUser) &&
+              hasPermission(item.permission, item.adminOnly)
           );
           if (visibleItems.length === 0) return null;
 

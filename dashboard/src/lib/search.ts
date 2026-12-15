@@ -17,6 +17,7 @@ import {
   ScrollText,
   FilePlus2,
   Banknote,
+  Wallet,
   UserCog,
   ShieldCheck,
   Shield,
@@ -70,7 +71,8 @@ export const SYSTEM_PAGES: SystemPageItem[] = [
   { name: "Employee Documents", path: "/employee-documents", icon: FileCheck2, tags: ["employee documents", "kyc", "aadhar", "aadhaar", "pan", "resume", "onboarding documents", "verification", "hrms"], permission: ["employee_documents.view", "employee_documents.manage"] },
   { name: "All Offer Letters", path: "/offer-letters", icon: ScrollText, tags: ["offer letter", "offer letters", "all offer letters", "offer letters", "employee offer", "intern offer", "promotion", "salary revision", "hrms"], permission: "offer_letters.view" },
   { name: "Generate Offer Letter", path: "/offer-letters/new", icon: FilePlus2, tags: ["generate offer letter", "add offer letter", "create offer letter", "offer letters", "intern offer", "employee offer", "hrms"], permission: "offer_letters.create" },
-  { name: "All Salary Slips", path: "/salary-slips", icon: Banknote, tags: ["salary slip", "salary slips", "all salary slips", "payslip", "payroll", "pay stub", "hrms"], permission: "salary_slips.view" },
+  { name: "Payroll & Salary Slips", path: "/salary-slips", icon: Banknote, tags: ["payroll management", "payroll", "salary slip", "salary slips", "all salary slips", "payslip", "pay stub", "hrms"], permission: "salary_slips.view" },
+  { name: "My Payroll", path: "/my-payroll", icon: Wallet, tags: ["my payroll", "my salary", "salary tracker", "lwp", "payslip", "earnings", "deductions", "hrms"], hideForAdmin: true, permission: ["salary_slips.view_own", "salary_slips.view"] },
   { name: "Add Salary Slip", path: "/salary-slips/new", icon: FilePlus2, tags: ["add salary slip", "generate salary slip", "create salary slip", "payslip", "payroll", "hrms"], permission: "salary_slips.create" },
   { name: "Employee Management", path: "/employees", icon: UserCog, tags: ["users", "team", "members", "staff", "employees", "user management", "employee management", "accounts", "reps", "admin"], permission: "users.view" },
   { name: "Roles & Permissions", path: "/permissions", icon: ShieldCheck, tags: ["permissions", "roles", "access", "security", "privileges", "rbac", "authorization"], permission: ["roles.view", "permissions.view"] },
@@ -83,9 +85,11 @@ export const SYSTEM_PAGES: SystemPageItem[] = [
 export function matchSystemPages(query: string, limit = 6): SystemPageItem[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
+  const isAdminUser = getSession()?.user?.role?.toUpperCase() === "ADMIN";
 
   return SYSTEM_PAGES.filter(
     (p) =>
+      !(p.hideForAdmin && isAdminUser) &&
       hasPermission(p.permission, p.adminOnly) &&
       (p.name.toLowerCase().includes(q) || p.tags.some((t) => t.includes(q)))
   ).slice(0, limit);

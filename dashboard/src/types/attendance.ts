@@ -10,12 +10,22 @@ export const ATTENDANCE_STATUSES = [
 
 export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
 
+export type AttendanceDepartmentOption = {
+  id: number;
+  name: string;
+};
+
 export type AttendanceUser = {
   id: number;
   name: string;
   email: string;
   role: { name: string };
-  employeeProfile?: { employeeCode: string | null } | null;
+  employeeProfile?: {
+    employeeCode: string | null;
+    shiftStart?: string | null;
+    shiftEnd?: string | null;
+    department?: AttendanceDepartmentOption | null;
+  } | null;
 };
 
 export type AttendanceRecord = {
@@ -43,10 +53,27 @@ export type AttendanceFilters = {
   limit?: number;
   search?: string;
   userId?: number;
+  departmentId?: number;
   status?: AttendanceStatus;
   date?: string;
   from?: string;
   to?: string;
+};
+
+export type MonthlyAttendanceFilters = {
+  month: string;
+  userId?: number;
+  departmentId?: number;
+  search?: string;
+};
+
+export type MonthlyAttendanceResponse = {
+  month: string;
+  daysInMonth: number;
+  from: string;
+  to: string;
+  employees: AttendanceEmployeeOption[];
+  records: AttendanceRecord[];
 };
 
 export type AttendancePagination = {
@@ -64,6 +91,13 @@ export type AttendanceListResponse = {
 
 export type AttendanceOptionsResponse = {
   employees: AttendanceEmployeeOption[];
+  departments: AttendanceDepartmentOption[];
+};
+
+export type SelfPunchInput = {
+  date?: string;
+  time?: string;
+  notes?: string | null;
 };
 
 export type AttendanceFormValues = {

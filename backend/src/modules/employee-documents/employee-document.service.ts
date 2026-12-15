@@ -4,6 +4,7 @@ import { prisma } from '../../config/database.js'
 import { AppError } from '../../common/errors/AppErrors.js'
 import { logAudit } from '../audit/audit.service.js'
 import { createInAppNotification } from '../notifications/notification.service.js'
+import { syncModulePermissions } from '../permission/permission.service.js'
 import type { Prisma } from '../../generated/prisma/client.js'
 import {
   type CreateDocumentRequirementInput,
@@ -255,37 +256,24 @@ export async function ensureEmployeeDocumentPermissions(): Promise<void> {
       ['employee_documents.manage', 'Manage and view documents for all employees'],
     ]
 
-    for (const [code, description] of definitions) {
-      await prisma.permission.upsert({
-        where: { code },
-        update: { description },
-        create: { code, description },
-      })
-    }
+    const { newlyCreatedPermissions } = await syncModulePermissions(definitions)
+    if (newlyCreatedPermissions.length === 0) return
 
-    const perms = await prisma.permission.findMany({
-      where: { code: { startsWith: 'employee_documents.' } },
-      select: { id: true, code: true },
-    })
-
-    const allRoles = await prisma.role.findMany({
-      select: { id: true, name: true },
+    const nonAdminRoles = await prisma.role.findMany({
+      where: { name: { not: 'ADMIN' } },
+      select: { id: true },
     })
 
     const selfServiceCodes = new Set([
       'employee_documents.view',
       'employee_documents.create',
     ])
+    const selfServicePerms = newlyCreatedPermissions.filter((p) => selfServiceCodes.has(p.code))
 
-    for (const role of allRoles) {
-      const targetPerms =
-        role.name === 'ADMIN'
-          ? perms
-          : perms.filter((p) => selfServiceCodes.has(p.code))
-
-      if (targetPerms.length > 0) {
+    if (selfServicePerms.length > 0) {
+      for (const role of nonAdminRoles) {
         await prisma.rolePermission.createMany({
-          data: targetPerms.map((p) => ({
+          data: selfServicePerms.map((p) => ({
             roleId: role.id,
             permissionId: p.id,
           })),

@@ -114,16 +114,40 @@ function formatCategoryTitle(category: string): string {
       return "Tasks";
     case "meetings":
       return "Meetings";
+    case "activities":
+      return "Activities";
+    case "attendance":
+      return "Attendance";
+    case "leave":
+      return "Leave Requests";
+    case "employee_documents":
+      return "Employee Documents";
+    case "offer_letters":
+      return "Offer Letters";
+    case "salary_slips":
+      return "Salary Slips";
+    case "products_services":
+      return "Products & Services";
+    case "proposals":
+      return "Proposals";
+    case "documents":
+      return "Documents";
+    case "expenses":
+      return "Expenses";
+    case "invoices":
+      return "Invoices";
     case "targets":
       return "Sales Targets";
     case "reports":
       return "Reports";
     case "users":
       return "Users";
+    case "roles":
+      return "Roles";
     case "permissions":
       return "Permissions";
     default:
-      return category.charAt(0).toUpperCase() + category.slice(1);
+      return category.charAt(0).toUpperCase() + category.slice(1).replace(/_/g, " ");
   }
 }
 
@@ -143,12 +167,36 @@ function formatCategoryDesc(category: string): string {
       return "Team action items, reminders, and follow-up activities";
     case "meetings":
       return "Client consultations, appointments, and calendar events";
+    case "activities":
+      return "Call logs, notes, and interaction timeline entries";
+    case "attendance":
+      return "Daily attendance register, employee records, and reports";
+    case "leave":
+      return "Leave requests, approvals, and leave policies";
+    case "employee_documents":
+      return "HR employee onboarding checklists, uploads, and verification";
+    case "offer_letters":
+      return "Drafting, issuing, and managing employee offer letters";
+    case "salary_slips":
+      return "Payroll slips, earnings/deductions, and salary issuance";
+    case "products_services":
+      return "Catalog items, service offerings, and pricing";
+    case "proposals":
+      return "Customer quotes, approval workflow, and sent proposals";
+    case "documents":
+      return "Shared sales collateral and versioned workspace files";
+    case "expenses":
+      return "Company expense tracking and financial entries";
+    case "invoices":
+      return "Customer billing, payments, PDFs, and invoice settings";
     case "targets":
       return "Revenue quotas, team performance, and attainment targets";
     case "reports":
       return "Business intelligence, revenue performance, and exports";
     case "users":
       return "Staff directory, team account provisioning, and user profiles";
+    case "roles":
+      return "Workspace role definitions and role assignments";
     case "permissions":
       return "Security boundary management and RBAC access roles";
     default:
@@ -303,6 +351,12 @@ export default function RolesAndPermissions() {
 
   const handleSelectRole = async (roleId: number) => {
     if (roleId === selectedRoleId) return;
+    if (
+      hasUnsavedChanges &&
+      !window.confirm("You have unsaved permission changes for this role. Discard them and switch roles?")
+    ) {
+      return;
+    }
     try {
       setSelectedRoleId(roleId);
       const targetRole = roles.find((r) => r.id === roleId);
@@ -1477,6 +1531,38 @@ export default function RolesAndPermissions() {
           )}
         </div>
       </div>
+
+      {selectedRole && hasUnsavedChanges && !isAdminRole && (
+        <div className="sticky bottom-4 z-30 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-white/95 px-4 py-3 shadow-xl backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5 text-xs text-amber-900">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-amber-500 animate-pulse" />
+            <span>
+              Unsaved changes for <strong>{roleLabel(selectedRole.name)}</strong> ({assignedCodes.length} active permissions). Click{" "}
+              <strong>Save Changes</strong> to apply.
+            </span>
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={handleReset}
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
+            >
+              <Undo2 size={13} />
+              <span>Discard</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={saving}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#1d61e7] px-4 py-2 text-xs font-semibold text-white shadow-md shadow-blue-600/25 hover:bg-blue-700 transition cursor-pointer disabled:opacity-60"
+            >
+              {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+              <span>Save Changes</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Edit Role Modal */}
       {editModalOpen && editingRole && (

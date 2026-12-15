@@ -2,9 +2,12 @@ import { prisma } from '../../config/database.js'
 import { AppError } from '../../common/errors/AppErrors.js'
 import { logAudit } from '../audit/audit.service.js'
 import { createInAppNotification } from '../notifications/notification.service.js'
+import { syncModulePermissions } from '../permission/permission.service.js'
+import { getMyLeaveStats } from '../leaves/leave.service.js'
 import type { Prisma } from '../../generated/prisma/client.js'
 import type {
   CreateSalarySlipInput,
+  GenerateMonthlyPayrollInput,
   SalarySlipFilterInput,
   UpdateSalarySlipInput,
 } from './salary-slip.validation.js'
@@ -191,40 +194,31 @@ function serializeSalarySlip(record: any) {
 
 export async function ensureSalarySlipPermissions(): Promise<void> {
   try {
-    const permissions = [
+    const definitions = [
       ['salary_slips.view', 'View salary slips'],
+      ['salary_slips.view_own', 'View own monthly salary tracker and issued salary slips'],
       ['salary_slips.create', 'Create and generate salary slips'],
       ['salary_slips.edit', 'Edit salary slips and update status'],
       ['salary_slips.delete', 'Delete salary slips'],
       ['salary_slips.issue', 'Issue and mark salary slips paid'],
-    ]
+    ] as const
 
-    for (const [code, description] of permissions) {
-      await prisma.permission.upsert({
-        where: { code },
-        update: { description },
-        create: { code, description },
-      })
-    }
-
-    const adminRole = await prisma.role.findFirst({
-      where: { name: 'ADMIN' },
-      select: { id: true },
-    })
-
-    if (adminRole) {
-      const dbPermissions = await prisma.permission.findMany({
-        where: { code: { startsWith: 'salary_slips.' } },
+    const { newlyCreatedPermissions } = await syncModulePermissions(definitions)
+    const viewOwnPerm = newlyCreatedPermissions.find((p) => p.code === 'salary_slips.view_own')
+    if (viewOwnPerm) {
+      const nonAdminRoles = await prisma.role.findMany({
+        where: { name: { not: 'ADMIN' } },
         select: { id: true },
       })
-
-      await prisma.rolePermission.createMany({
-        data: dbPermissions.map((p) => ({
-          roleId: adminRole.id,
-          permissionId: p.id,
-        })),
-        skipDuplicates: true,
-      })
+      if (nonAdminRoles.length > 0) {
+        await prisma.rolePermission.createMany({
+          data: nonAdminRoles.map((r) => ({
+            roleId: r.id,
+            permissionId: viewOwnPerm.id,
+          })),
+          skipDuplicates: true,
+        })
+      }
     }
   } catch (err) {
     console.warn('Could not auto-seed salary slip permissions:', err)
@@ -304,81 +298,350 @@ function lifecycleTimestampsForStatus(status: SalarySlipStatus, existing?: any) 
   }
 }
 
-export async function getSalarySlipOptions(payMonth?: number, payYear?: number) {
-  const [employees, departments, designations, roles, nextSlipNumber] = await Promise.all([
-    prisma.user.findMany({
-      where: { deletedAt: null },
-      orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        isActive: true,
-        joiningDate: true,
-        role: { select: { id: true, name: true } },
-        employeeProfile: {
-          select: {
-            employeeCode: true,
-            fatherName: true,
-            dateOfBirth: true,
-            designationTitle: true,
-            officialMail: true,
-            departmentId: true,
-            department: { select: { id: true, name: true } },
-            designationId: true,
-            designation: { select: { id: true, name: true } },
-            panNumber: true,
-            bankName: true,
-            bankAccountNumber: true,
-            bankIfscCode: true,
-            salary: true,
-          },
-        },
-      },
-    }),
-    prisma.hrDepartment.findMany({
-      orderBy: { name: 'asc' },
-      select: { id: true, name: true },
-    }),
-    prisma.hrDesignation.findMany({
-      orderBy: { name: 'asc' },
-      select: { id: true, name: true, departmentId: true },
-    }),
-    prisma.role.findMany({
-      orderBy: { name: 'asc' },
-      select: { id: true, name: true },
-    }),
-    generateNextSlipNumber(payMonth, payYear),
-  ])
+type AttendanceRowLite = {
+  date: Date
+  status: string
+  notes?: string | null
+}
+
+type LeaveRowLite = {
+  id?: number
+  leaveType: string
+  status: string
+  startDate: Date
+  endDate: Date
+  lwpDays?: Prisma.Decimal | number | null
+  paidDays?: Prisma.Decimal | number | null
+  isLwp?: boolean | null
+  lwpDates?: Prisma.JsonValue | null
+  reason?: string | null
+  policy?: { name?: string | null; isPaid: boolean } | null
+}
+
+export interface PayrollBreakdownEvent {
+  date: string
+  endDate?: string
+  type: 'LWP_LEAVE' | 'PAID_LEAVE' | 'ABSENT' | 'HALF_DAY' | 'PENDING_LWP'
+  label: string
+  days: number
+  impactAmount: number
+}
+
+function getDateStringsBetween(start: Date, end: Date): string[] {
+  const out: string[] = []
+  const cur = new Date(start)
+  while (cur <= end) {
+    out.push(cur.toISOString().slice(0, 10))
+    cur.setUTCDate(cur.getUTCDate() + 1)
+  }
+  return out
+}
+
+function splitLeaveDatesForMonth(lv: LeaveRowLite, monthStartStr: string, monthEndStr: string) {
+  const allDates = getDateStringsBetween(lv.startDate, lv.endDate)
+  let paidDates: string[]
+  let lwpDates: string[]
+
+  if (Array.isArray(lv.lwpDates)) {
+    const lwpSet = new Set(lv.lwpDates.map((d) => String(d).slice(0, 10)))
+    lwpDates = allDates.filter((d) => lwpSet.has(d))
+    paidDates = allDates.filter((d) => !lwpSet.has(d))
+  } else if (lv.leaveType.toUpperCase() === 'UNPAID' || lv.policy?.isPaid === false) {
+    paidDates = []
+    lwpDates = allDates
+  } else {
+    const lwpCount = Math.round(Number(lv.lwpDays ?? 0))
+    const paidCount = Math.max(0, allDates.length - lwpCount)
+    paidDates = allDates.slice(0, paidCount)
+    lwpDates = allDates.slice(paidCount)
+  }
 
   return {
-    employees: employees.map((u) => ({
-      id: u.id,
-      name: u.name,
-      email: u.employeeProfile?.officialMail || u.email,
-      phone: u.phone,
-      isActive: u.isActive,
-      roleName: u.role?.name ?? null,
-      joiningDate: u.joiningDate ? u.joiningDate.toISOString().slice(0, 10) : null,
-      employeeCode: u.employeeProfile?.employeeCode ?? null,
-      fatherName: u.employeeProfile?.fatherName ?? null,
-      dateOfBirth: u.employeeProfile?.dateOfBirth
-        ? u.employeeProfile.dateOfBirth.toISOString().slice(0, 10)
-        : null,
-      designationTitle:
-        u.employeeProfile?.designationTitle ??
-        u.employeeProfile?.designation?.name ??
-        null,
-      departmentId: u.employeeProfile?.departmentId ?? null,
-      departmentName: u.employeeProfile?.department?.name ?? null,
-      designationId: u.employeeProfile?.designationId ?? null,
-      panNumber: u.employeeProfile?.panNumber ?? null,
-      bankName: u.employeeProfile?.bankName ?? null,
-      bankAccountNumber: u.employeeProfile?.bankAccountNumber ?? null,
-      bankIfscCode: u.employeeProfile?.bankIfscCode ?? null,
-      salary: u.employeeProfile?.salary ? Number(u.employeeProfile.salary) : null,
-    })),
+    paidInMonth: paidDates.filter((d) => d >= monthStartStr && d <= monthEndStr),
+    lwpInMonth: lwpDates.filter((d) => d >= monthStartStr && d <= monthEndStr),
+  }
+}
+
+function buildPayrollSummaryFromRecords(params: {
+  monthlySalary: number | null
+  payMonth: number
+  payYear: number
+  attendanceRecords: AttendanceRowLite[]
+  leaveRequests: LeaveRowLite[]
+}) {
+  const { monthlySalary, payMonth, payYear, attendanceRecords, leaveRequests } = params
+  const { start, end, daysInMonth } = monthPeriodBounds(payMonth, payYear)
+  const monthStartStr = formatDateOnly(start)!
+  const monthEndStr = formatDateOnly(end)!
+
+  const salaryVal = monthlySalary && monthlySalary > 0 ? monthlySalary : 0
+  const perDayRate = salaryVal > 0 ? Math.round((salaryVal / daysInMonth) * 100) / 100 : 0
+  const rawPerDay = salaryVal > 0 ? salaryVal / daysInMonth : 0
+
+  const approvedLwpDates = new Set<string>()
+  const approvedPaidDates = new Set<string>()
+  const pendingLwpDates = new Set<string>()
+  const breakdown: PayrollBreakdownEvent[] = []
+
+  for (const lv of leaveRequests) {
+    const { paidInMonth, lwpInMonth } = splitLeaveDatesForMonth(lv, monthStartStr, monthEndStr)
+    const policyLabel = lv.policy?.name || lv.leaveType
+
+    if (lv.status === 'APPROVED') {
+      for (const d of lwpInMonth) approvedLwpDates.add(d)
+      for (const d of paidInMonth) approvedPaidDates.add(d)
+
+      if (paidInMonth.length > 0) {
+        breakdown.push({
+          date: paidInMonth[0],
+          endDate: paidInMonth[paidInMonth.length - 1],
+          type: 'PAID_LEAVE',
+          label: `${policyLabel} (Paid)`,
+          days: paidInMonth.length,
+          impactAmount: 0,
+        })
+      }
+      if (lwpInMonth.length > 0) {
+        breakdown.push({
+          date: lwpInMonth[0],
+          endDate: lwpInMonth[lwpInMonth.length - 1],
+          type: 'LWP_LEAVE',
+          label:
+            lv.leaveType.toUpperCase() === 'UNPAID'
+              ? 'Unpaid Leave (LWP)'
+              : `${policyLabel} — LWP (Quota Exhausted)`,
+          days: lwpInMonth.length,
+          impactAmount: Math.round(rawPerDay * lwpInMonth.length * 100) / 100,
+        })
+      }
+    } else if (lv.status === 'PENDING') {
+      const uniquePendingLwp = lwpInMonth.filter((d) => !approvedLwpDates.has(d))
+      for (const d of uniquePendingLwp) pendingLwpDates.add(d)
+      if (uniquePendingLwp.length > 0) {
+        breakdown.push({
+          date: uniquePendingLwp[0],
+          endDate: uniquePendingLwp[uniquePendingLwp.length - 1],
+          type: 'PENDING_LWP',
+          label: `Pending ${policyLabel} (Will be LWP if approved)`,
+          days: uniquePendingLwp.length,
+          impactAmount: Math.round(rawPerDay * uniquePendingLwp.length * 100) / 100,
+        })
+      }
+    }
+  }
+
+  let absentDays = 0
+  let halfDays = 0
+  let presentDays = 0
+
+  for (const r of attendanceRecords) {
+    const dStr = formatDateOnly(r.date)!
+    if (approvedLwpDates.has(dStr)) {
+      continue
+    }
+    if (r.status === 'ABSENT') {
+      absentDays += 1
+      breakdown.push({
+        date: dStr,
+        type: 'ABSENT',
+        label: 'Marked Absent (LOP)',
+        days: 1,
+        impactAmount: Math.round(rawPerDay * 100) / 100,
+      })
+    } else if (r.status === 'HALF_DAY') {
+      halfDays += 0.5
+      breakdown.push({
+        date: dStr,
+        type: 'HALF_DAY',
+        label: 'Half Day (0.5 LOP)',
+        days: 0.5,
+        impactAmount: Math.round(rawPerDay * 0.5 * 100) / 100,
+      })
+    } else if (r.status === 'PRESENT' || r.status === 'LATE') {
+      presentDays += 1
+    }
+  }
+
+  breakdown.sort((a, b) => a.date.localeCompare(b.date))
+
+  const lwpLeaveDays = approvedLwpDates.size
+  const paidLeaveDays = approvedPaidDates.size
+  const lopDays = Math.min(daysInMonth, Math.round((lwpLeaveDays + absentDays + halfDays) * 10) / 10)
+  const paidDays = Math.max(0, Math.round((daysInMonth - lopDays) * 10) / 10)
+  const lopDeduction = salaryVal > 0 ? Math.round(rawPerDay * lopDays * 100) / 100 : 0
+  const estimatedNetPay =
+    salaryVal > 0 ? Math.max(0, Math.round((salaryVal - lopDeduction) * 100) / 100) : 0
+
+  const pendingLwpDays = pendingLwpDates.size
+  const pendingLopDeduction =
+    salaryVal > 0 ? Math.round(rawPerDay * pendingLwpDays * 100) / 100 : 0
+  const netPayIfPendingApproved =
+    salaryVal > 0
+      ? Math.max(0, Math.round((estimatedNetPay - pendingLopDeduction) * 100) / 100)
+      : 0
+
+  return {
+    totalDays: daysInMonth,
+    paidDays,
+    lopDays,
+    lwpLeaveDays,
+    paidLeaveDays,
+    absentDays,
+    halfDays,
+    presentDays,
+    monthlySalary: salaryVal > 0 ? salaryVal : null,
+    perDayRate,
+    lopDeduction,
+    estimatedNetPay,
+    pendingLwpDays,
+    pendingLopDeduction,
+    netPayIfPendingApproved,
+    attendanceRecordsCount: attendanceRecords.length,
+    breakdown,
+  }
+}
+
+export async function getSalarySlipOptions(payMonth?: number, payYear?: number) {
+  const now = new Date()
+  const targetMonth = payMonth ?? now.getMonth() + 1
+  const targetYear = payYear ?? now.getFullYear()
+  const { start, end } = monthPeriodBounds(targetMonth, targetYear)
+
+  const [employees, departments, designations, roles, nextSlipNumber, monthAttendance, monthLeaves] =
+    await Promise.all([
+      prisma.user.findMany({
+        where: { deletedAt: null },
+        orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          phone: true,
+          isActive: true,
+          joiningDate: true,
+          role: { select: { id: true, name: true } },
+          employeeProfile: {
+            select: {
+              employeeCode: true,
+              fatherName: true,
+              dateOfBirth: true,
+              designationTitle: true,
+              officialMail: true,
+              departmentId: true,
+              department: { select: { id: true, name: true } },
+              designationId: true,
+              designation: { select: { id: true, name: true } },
+              panNumber: true,
+              bankName: true,
+              bankAccountNumber: true,
+              bankIfscCode: true,
+              salary: true,
+            },
+          },
+        },
+      }),
+      prisma.hrDepartment.findMany({
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true },
+      }),
+      prisma.hrDesignation.findMany({
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true, departmentId: true },
+      }),
+      prisma.role.findMany({
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true },
+      }),
+      generateNextSlipNumber(targetMonth, targetYear),
+      prisma.attendance.findMany({
+        where: { date: { gte: start, lte: end } },
+        select: { userId: true, date: true, status: true, notes: true },
+      }),
+      prisma.leaveRequest.findMany({
+        where: {
+          status: { in: ['APPROVED', 'PENDING'] },
+          startDate: { lte: end },
+          endDate: { gte: start },
+        },
+        select: {
+          id: true,
+          userId: true,
+          leaveType: true,
+          status: true,
+          startDate: true,
+          endDate: true,
+          lwpDays: true,
+          paidDays: true,
+          isLwp: true,
+          lwpDates: true,
+          policy: { select: { name: true, isPaid: true } },
+        },
+      }),
+    ])
+
+  const attendanceByUser = new Map<number, AttendanceRowLite[]>()
+  for (const row of monthAttendance) {
+    const list = attendanceByUser.get(row.userId)
+    if (list) list.push(row)
+    else attendanceByUser.set(row.userId, [row])
+  }
+
+  const leavesByUser = new Map<number, LeaveRowLite[]>()
+  for (const row of monthLeaves) {
+    const list = leavesByUser.get(row.userId)
+    if (list) list.push(row)
+    else leavesByUser.set(row.userId, [row])
+  }
+
+  return {
+    employees: employees.map((u) => {
+      const salary = u.employeeProfile?.salary ? Number(u.employeeProfile.salary) : null
+      const summary = buildPayrollSummaryFromRecords({
+        monthlySalary: salary,
+        payMonth: targetMonth,
+        payYear: targetYear,
+        attendanceRecords: attendanceByUser.get(u.id) ?? [],
+        leaveRequests: leavesByUser.get(u.id) ?? [],
+      })
+
+      return {
+        id: u.id,
+        name: u.name,
+        email: u.employeeProfile?.officialMail || u.email,
+        phone: u.phone,
+        isActive: u.isActive,
+        roleName: u.role?.name ?? null,
+        joiningDate: u.joiningDate ? u.joiningDate.toISOString().slice(0, 10) : null,
+        employeeCode: u.employeeProfile?.employeeCode ?? null,
+        fatherName: u.employeeProfile?.fatherName ?? null,
+        dateOfBirth: u.employeeProfile?.dateOfBirth
+          ? u.employeeProfile.dateOfBirth.toISOString().slice(0, 10)
+          : null,
+        designationTitle:
+          u.employeeProfile?.designationTitle ??
+          u.employeeProfile?.designation?.name ??
+          null,
+        departmentId: u.employeeProfile?.departmentId ?? null,
+        departmentName: u.employeeProfile?.department?.name ?? null,
+        designationId: u.employeeProfile?.designationId ?? null,
+        panNumber: u.employeeProfile?.panNumber ?? null,
+        bankName: u.employeeProfile?.bankName ?? null,
+        bankAccountNumber: u.employeeProfile?.bankAccountNumber ?? null,
+        bankIfscCode: u.employeeProfile?.bankIfscCode ?? null,
+        salary,
+        payrollSummary: {
+          totalDays: summary.totalDays,
+          paidDays: summary.paidDays,
+          lopDays: summary.lopDays,
+          lwpLeaveDays: summary.lwpLeaveDays,
+          absentDays: summary.absentDays,
+          halfDays: summary.halfDays,
+          perDayRate: summary.perDayRate,
+          lopDeduction: summary.lopDeduction,
+          estimatedNetPay: summary.estimatedNetPay,
+        },
+      }
+    }),
     departments,
     designations,
     roles,
@@ -391,52 +654,52 @@ export async function getEmployeeAttendanceSummary(
   payMonth: number,
   payYear: number,
 ) {
-  const { start, end, daysInMonth } = monthPeriodBounds(payMonth, payYear)
+  const { start, end } = monthPeriodBounds(payMonth, payYear)
 
-  const [records, unpaidLeaves] = await Promise.all([
+  const [profile, records, leaves] = await Promise.all([
+    prisma.employeeProfile.findUnique({
+      where: { userId: employeeId },
+      select: { salary: true },
+    }),
     prisma.attendance.findMany({
       where: {
         userId: employeeId,
         date: { gte: start, lte: end },
       },
-      select: { status: true },
+      select: { date: true, status: true, notes: true },
     }),
     prisma.leaveRequest.findMany({
       where: {
         userId: employeeId,
-        status: 'APPROVED',
+        status: { in: ['APPROVED', 'PENDING'] },
         startDate: { lte: end },
         endDate: { gte: start },
-        OR: [{ leaveType: 'UNPAID' }, { policy: { isPaid: false } }],
       },
-      select: { startDate: true, endDate: true },
+      select: {
+        id: true,
+        leaveType: true,
+        status: true,
+        startDate: true,
+        endDate: true,
+        lwpDays: true,
+        paidDays: true,
+        isLwp: true,
+        lwpDates: true,
+        policy: { select: { name: true, isPaid: true } },
+      },
     }),
   ])
 
-  let absentDays = 0
-  let halfDays = 0
-  for (const r of records) {
-    if (r.status === 'ABSENT') absentDays += 1
-    else if (r.status === 'HALF_DAY') halfDays += 0.5
-  }
+  const monthlySalary =
+    profile?.salary !== null && profile?.salary !== undefined ? Number(profile.salary) : null
 
-  let unpaidLeaveDays = 0
-  for (const lv of unpaidLeaves) {
-    const s = lv.startDate > start ? lv.startDate : start
-    const e = lv.endDate < end ? lv.endDate : end
-    const diff = Math.floor((e.getTime() - s.getTime()) / 86400000) + 1
-    if (diff > 0) unpaidLeaveDays += diff
-  }
-
-  const lopDays = Math.min(daysInMonth, Math.max(absentDays + halfDays, unpaidLeaveDays))
-  const paidDays = Math.max(0, daysInMonth - lopDays)
-
-  return {
-    totalDays: daysInMonth,
-    paidDays,
-    lopDays,
-    attendanceRecordsCount: records.length,
-  }
+  return buildPayrollSummaryFromRecords({
+    monthlySalary,
+    payMonth,
+    payYear,
+    attendanceRecords: records,
+    leaveRequests: leaves,
+  })
 }
 
 export async function getSalarySlipStats(payMonth?: number, payYear?: number) {
@@ -1129,4 +1392,475 @@ export async function deleteSalarySlip(id: number, actorId: number) {
   })
 
   return { id, deleted: true }
+}
+
+function defaultPayrollItemsForSalary(
+  monthlySalary: number,
+  lopDays: number,
+  lopDeduction: number,
+) {
+  const safeSalary = Math.max(0, Number(monthlySalary) || 0)
+
+  const items: Array<{
+    type: 'EARNING' | 'DEDUCTION'
+    label: string
+    scale: string | null
+    amount: number
+    sortOrder: number
+  }> = [
+    {
+      type: 'EARNING',
+      label: 'BASIC SALARY',
+      scale: String(safeSalary),
+      amount: safeSalary,
+      sortOrder: 0,
+    },
+  ]
+
+  let dedOrder = 0
+  if (lopDays > 0 && lopDeduction > 0) {
+    items.push({
+      type: 'DEDUCTION',
+      label: 'Loss of Pay (LWP)',
+      scale: `${lopDays} day(s)`,
+      amount: lopDeduction,
+      sortOrder: dedOrder++,
+    })
+  }
+  items.push({ type: 'DEDUCTION', label: 'PF', scale: 'NA', amount: 0, sortOrder: dedOrder++ })
+
+  return items
+}
+
+export async function generateMonthlyPayroll(
+  input: GenerateMonthlyPayrollInput,
+  actorId: number,
+) {
+  const { payMonth, payYear, status, employeeIds } = input
+  const { start, end } = monthPeriodBounds(payMonth, payYear)
+  const issueDate =
+    parseDateOnly(input.issueDate) ??
+    new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`)
+
+  const [employees, existingSlips, monthAttendance, monthLeaves] = await Promise.all([
+    prisma.user.findMany({
+      where: {
+        deletedAt: null,
+        isActive: true,
+        ...(employeeIds && employeeIds.length > 0 ? { id: { in: employeeIds } } : {}),
+      },
+      orderBy: { name: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        joiningDate: true,
+        role: { select: { name: true } },
+        employeeProfile: {
+          select: {
+            employeeCode: true,
+            fatherName: true,
+            dateOfBirth: true,
+            designationTitle: true,
+            officialMail: true,
+            departmentId: true,
+            department: { select: { name: true } },
+            designationId: true,
+            designation: { select: { name: true } },
+            panNumber: true,
+            bankName: true,
+            bankAccountNumber: true,
+            bankIfscCode: true,
+            salary: true,
+          },
+        },
+      },
+    }),
+    prisma.salarySlip.findMany({
+      where: {
+        deletedAt: null,
+        payMonth,
+        payYear,
+        status: { not: 'CANCELLED' },
+        employeeId: { not: null },
+      },
+      select: { employeeId: true, slipNumber: true },
+    }),
+    prisma.attendance.findMany({
+      where: { date: { gte: start, lte: end } },
+      select: { userId: true, date: true, status: true, notes: true },
+    }),
+    prisma.leaveRequest.findMany({
+      where: {
+        status: { in: ['APPROVED', 'PENDING'] },
+        startDate: { lte: end },
+        endDate: { gte: start },
+      },
+      select: {
+        id: true,
+        userId: true,
+        leaveType: true,
+        status: true,
+        startDate: true,
+        endDate: true,
+        lwpDays: true,
+        paidDays: true,
+        isLwp: true,
+        lwpDates: true,
+        policy: { select: { name: true, isPaid: true } },
+      },
+    }),
+  ])
+
+  const existingByEmp = new Map<number, string>()
+  for (const s of existingSlips) {
+    if (s.employeeId) existingByEmp.set(s.employeeId, s.slipNumber)
+  }
+
+  const attendanceByUser = new Map<number, AttendanceRowLite[]>()
+  for (const row of monthAttendance) {
+    const list = attendanceByUser.get(row.userId)
+    if (list) list.push(row)
+    else attendanceByUser.set(row.userId, [row])
+  }
+
+  const leavesByUser = new Map<number, LeaveRowLite[]>()
+  for (const row of monthLeaves) {
+    const list = leavesByUser.get(row.userId)
+    if (list) list.push(row)
+    else leavesByUser.set(row.userId, [row])
+  }
+
+  const firstSlipNumber = await generateNextSlipNumber(payMonth, payYear)
+  const prefix = `VIS/PAY/${payYear}/${String(payMonth).padStart(2, '0')}/`
+  const seqMatch = firstSlipNumber.match(/(\d+)\s*$/)
+  let nextSeq = seqMatch ? Number.parseInt(seqMatch[1], 10) : 1
+
+  const createdSlips: any[] = []
+  const skippedEmployees: Array<{ id: number; name: string; reason: string }> = []
+  const timestamps = lifecycleTimestampsForStatus(status)
+
+  for (const emp of employees) {
+    const existingNo = existingByEmp.get(emp.id)
+    if (existingNo) {
+      skippedEmployees.push({
+        id: emp.id,
+        name: emp.name,
+        reason: `Already has ${existingNo}`,
+      })
+      continue
+    }
+
+    const salary = emp.employeeProfile?.salary ? Number(emp.employeeProfile.salary) : 0
+    if (salary <= 0) {
+      skippedEmployees.push({
+        id: emp.id,
+        name: emp.name,
+        reason: 'Monthly salary not configured',
+      })
+      continue
+    }
+
+    const summary = buildPayrollSummaryFromRecords({
+      monthlySalary: salary,
+      payMonth,
+      payYear,
+      attendanceRecords: attendanceByUser.get(emp.id) ?? [],
+      leaveRequests: leavesByUser.get(emp.id) ?? [],
+    })
+
+    const items = defaultPayrollItemsForSalary(salary, summary.lopDays, summary.lopDeduction)
+    const totals = computeTotals(items)
+    const slipNumber = `${prefix}${String(nextSeq++).padStart(3, '0')}`
+    const designation =
+      emp.employeeProfile?.designationTitle ||
+      emp.employeeProfile?.designation?.name ||
+      emp.role?.name ||
+      'Employee'
+
+    const created = await prisma.salarySlip.create({
+      data: {
+        slipNumber,
+        status,
+        payMonth,
+        payYear,
+        periodStart: start,
+        periodEnd: end,
+        issueDate,
+        paymentMethod: 'BANK_TRANSFER',
+        employeeId: emp.id,
+        employeeName: emp.name,
+        employeeEmail: emp.employeeProfile?.officialMail || emp.email || null,
+        employeeCode: emp.employeeProfile?.employeeCode || null,
+        fatherName: emp.employeeProfile?.fatherName || null,
+        dateOfBirth: emp.employeeProfile?.dateOfBirth ?? null,
+        departmentId: emp.employeeProfile?.departmentId ?? null,
+        departmentName: emp.employeeProfile?.department?.name ?? null,
+        designationId: emp.employeeProfile?.designationId ?? null,
+        designation,
+        joiningDate: emp.joiningDate ?? null,
+        panNumber: emp.employeeProfile?.panNumber || null,
+        bankName: emp.employeeProfile?.bankName || null,
+        bankAccountNumber: emp.employeeProfile?.bankAccountNumber || null,
+        bankIfscCode: emp.employeeProfile?.bankIfscCode || null,
+        totalDays: summary.totalDays,
+        paidDays: summary.paidDays,
+        lopDays: summary.lopDays,
+        currency: 'INR',
+        grossEarnings: totals.grossEarnings,
+        totalDeductions: totals.totalDeductions,
+        netPay: totals.netPay,
+        issuedAt: timestamps.issuedAt,
+        createdById: actorId,
+        updatedById: actorId,
+        items: { create: items },
+        statusHistory: {
+          create: {
+            fromStatus: null,
+            toStatus: status,
+            changedById: actorId,
+            note: `Auto-generated monthly payroll (${summary.lopDays} LOP day(s))`,
+          },
+        },
+      },
+      include: salarySlipInclude,
+    })
+
+    createdSlips.push(serializeSalarySlip(created))
+
+    if (status === 'ISSUED') {
+      try {
+        await createInAppNotification({
+          userId: emp.id,
+          type: 'SALARY_SLIP_ISSUED',
+          title: `Salary Slip Issued (${created.slipNumber})`,
+          body: `Your salary slip for ${String(payMonth).padStart(2, '0')}/${payYear} (Net Pay: INR ${totals.netPay.toLocaleString('en-IN')}) has been issued.`,
+          entityType: 'salary_slip',
+          entityId: created.id,
+        })
+      } catch {
+        // ignore notification errors
+      }
+    }
+  }
+
+  await logAudit({
+    actorId,
+    action: 'GENERATE_MONTHLY_PAYROLL',
+    entityType: 'SALARY_SLIP',
+    entityId: createdSlips[0]?.id ?? payYear * 100 + payMonth,
+    after: {
+      payMonth,
+      payYear,
+      status,
+      createdCount: createdSlips.length,
+      skippedCount: skippedEmployees.length,
+    },
+  })
+
+  return {
+    createdCount: createdSlips.length,
+    skippedCount: skippedEmployees.length,
+    createdSlips,
+    skippedEmployees,
+  }
+}
+
+export async function syncSalarySlipLop(id: number, actorId: number) {
+  const existing = await prisma.salarySlip.findFirst({
+    where: { id, deletedAt: null },
+    include: salarySlipInclude,
+  })
+  if (!existing) {
+    throw new SalarySlipError('Salary slip not found', 404)
+  }
+  if (existing.status !== 'DRAFT') {
+    throw new SalarySlipError('Only DRAFT salary slips can be auto-synced with LOP', 400)
+  }
+  if (!existing.employeeId) {
+    throw new SalarySlipError('Salary slip is not linked to an employee', 400)
+  }
+
+  const summary = await getEmployeeAttendanceSummary(
+    existing.employeeId,
+    existing.payMonth,
+    existing.payYear,
+  )
+
+  const earningItems = existing.items.filter((i) => i.type === 'EARNING')
+  const salaryForCalc =
+    summary.monthlySalary && summary.monthlySalary > 0
+      ? summary.monthlySalary
+      : earningItems.reduce((acc, i) => acc + Number(i.amount ?? 0), 0)
+  const lopDeduction =
+    salaryForCalc > 0 && summary.totalDays > 0
+      ? Math.round((salaryForCalc / summary.totalDays) * summary.lopDays * 100) / 100
+      : 0
+
+  const otherDeductions = existing.items.filter(
+    (i) => i.type === 'DEDUCTION' && !/loss of pay|\blwp\b|\blop\b/i.test(i.label),
+  )
+
+  const nextItems = [
+    ...earningItems.map((i, idx) => ({
+      type: 'EARNING' as const,
+      label: i.label,
+      scale: i.scale,
+      amount: Number(i.amount ?? 0),
+      sortOrder: idx,
+    })),
+    ...(summary.lopDays > 0 && lopDeduction > 0
+      ? [
+          {
+            type: 'DEDUCTION' as const,
+            label: 'Loss of Pay (LWP)',
+            scale: `${summary.lopDays} day(s)`,
+            amount: lopDeduction,
+            sortOrder: 0,
+          },
+        ]
+      : []),
+    ...otherDeductions.map((i, idx) => ({
+      type: 'DEDUCTION' as const,
+      label: i.label,
+      scale: i.scale,
+      amount: Number(i.amount ?? 0),
+      sortOrder: idx + (summary.lopDays > 0 && lopDeduction > 0 ? 1 : 0),
+    })),
+  ]
+
+  const totals = computeTotals(nextItems)
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.salarySlipItem.deleteMany({ where: { salarySlipId: id } })
+    return tx.salarySlip.update({
+      where: { id },
+      data: {
+        totalDays: summary.totalDays,
+        paidDays: summary.paidDays,
+        lopDays: summary.lopDays,
+        grossEarnings: totals.grossEarnings,
+        totalDeductions: totals.totalDeductions,
+        netPay: totals.netPay,
+        updatedById: actorId,
+        items: { create: nextItems },
+      },
+      include: salarySlipInclude,
+    })
+  })
+
+  return serializeSalarySlip(updated)
+}
+
+export async function getMyPayrollTracker(
+  userId: number,
+  payMonth?: number,
+  payYear?: number,
+) {
+  const now = new Date()
+  const targetMonth = payMonth ?? now.getMonth() + 1
+  const targetYear = payYear ?? now.getFullYear()
+  const { start, end } = monthPeriodBounds(targetMonth, targetYear)
+
+  const [user, payroll, leaveStats, officialSlip] = await Promise.all([
+    prisma.user.findFirst({
+      where: { id: userId, deletedAt: null },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        joiningDate: true,
+        role: { select: { name: true } },
+        employeeProfile: {
+          select: {
+            employeeCode: true,
+            designationTitle: true,
+            officialMail: true,
+            salary: true,
+            bankName: true,
+            bankAccountNumber: true,
+            bankIfscCode: true,
+            department: { select: { name: true } },
+            designation: { select: { name: true } },
+          },
+        },
+      },
+    }),
+    getEmployeeAttendanceSummary(userId, targetMonth, targetYear),
+    getMyLeaveStats(userId, targetYear, targetMonth),
+    prisma.salarySlip.findFirst({
+      where: {
+        employeeId: userId,
+        payMonth: targetMonth,
+        payYear: targetYear,
+        deletedAt: null,
+        status: { in: ['ISSUED', 'PAID'] },
+      },
+      orderBy: { updatedAt: 'desc' },
+      include: salarySlipInclude,
+    }),
+  ])
+
+  if (!user) {
+    throw new SalarySlipError('Employee record not found', 404)
+  }
+
+  return {
+    payMonth: targetMonth,
+    payYear: targetYear,
+    periodStart: formatDateOnly(start),
+    periodEnd: formatDateOnly(end),
+    employee: {
+      id: user.id,
+      name: user.name,
+      email: user.employeeProfile?.officialMail || user.email,
+      employeeCode: user.employeeProfile?.employeeCode ?? null,
+      departmentName: user.employeeProfile?.department?.name ?? null,
+      designation:
+        user.employeeProfile?.designationTitle ||
+        user.employeeProfile?.designation?.name ||
+        user.role?.name ||
+        null,
+      joiningDate: user.joiningDate ? user.joiningDate.toISOString().slice(0, 10) : null,
+      bankName: user.employeeProfile?.bankName ?? null,
+      bankAccountNumber: user.employeeProfile?.bankAccountNumber ?? null,
+      bankIfscCode: user.employeeProfile?.bankIfscCode ?? null,
+      salary: user.employeeProfile?.salary ? Number(user.employeeProfile.salary) : null,
+    },
+    payroll,
+    leaveStats,
+    officialSlip: officialSlip ? serializeSalarySlip(officialSlip) : null,
+  }
+}
+
+export async function listMySalarySlips(userId: number) {
+  const items = await prisma.salarySlip.findMany({
+    where: {
+      employeeId: userId,
+      deletedAt: null,
+      status: { in: ['ISSUED', 'PAID'] },
+    },
+    orderBy: [{ payYear: 'desc' }, { payMonth: 'desc' }, { updatedAt: 'desc' }],
+    include: salarySlipInclude,
+  })
+
+  return items.map(serializeSalarySlip)
+}
+
+export async function getMySalarySlipById(userId: number, id: number) {
+  const record = await prisma.salarySlip.findFirst({
+    where: {
+      id,
+      employeeId: userId,
+      deletedAt: null,
+      status: { in: ['ISSUED', 'PAID'] },
+    },
+    include: salarySlipInclude,
+  })
+
+  if (!record) {
+    throw new SalarySlipError('Salary slip not found', 404)
+  }
+
+  return serializeSalarySlip(record)
 }

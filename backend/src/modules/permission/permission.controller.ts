@@ -19,7 +19,7 @@ const updateRoleSchema = z.object({
 })
 
 const replacePermissionsSchema = z.object({
-  codes: z.array(z.string().trim().min(1).max(100)).max(200),
+  codes: z.array(z.string().trim().min(1).max(100)).max(500),
 })
 
 function handleError(

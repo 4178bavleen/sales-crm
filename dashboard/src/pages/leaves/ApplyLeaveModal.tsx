@@ -22,12 +22,14 @@ import {
   type ApplyLeavePayload,
   type LeaveRecord,
   type LeavePolicy,
+  type LeavePreviewResponse,
 } from "../../types/leave";
 import {
   applyLeave,
   calculateDaysBetween,
   getLeaveTypeDetails,
   fetchActiveLeavePolicies,
+  fetchLeavePreview,
 } from "../../lib/leaves";
 
 function getCategoryPillIcon(code: string, name: string) {
@@ -64,6 +66,8 @@ export default function ApplyLeaveModal({
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<LeavePreviewResponse | null>(null);
+  const [previewLoading, setPreviewLoading] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -80,6 +84,30 @@ export default function ApplyLeaveModal({
         });
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !leaveType || !startDate || !endDate || startDate > endDate) {
+      setPreview(null);
+      return;
+    }
+
+    let cancelled = false;
+    setPreviewLoading(true);
+    void fetchLeavePreview(leaveType, startDate, endDate)
+      .then((res) => {
+        if (!cancelled) setPreview(res);
+      })
+      .catch(() => {
+        if (!cancelled) setPreview(null);
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, leaveType, startDate, endDate]);
 
   if (!isOpen) return null;
 
@@ -376,6 +404,69 @@ export default function ApplyLeaveModal({
                   {daysCount} {daysCount === 1 ? "Day" : "Days"}
                 </span>
               </div>
+
+              {/* Live Quota & LWP Impact Preview */}
+              {previewLoading ? (
+                <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-500 flex items-center gap-2">
+                  <RotateCw className="h-3.5 w-3.5 animate-spin text-blue-600" />
+                  <span>Checking leave quota & salary impact...</span>
+                </div>
+              ) : preview ? (
+                preview.lwpDays > 0 ? (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-[11px] text-amber-900 space-y-1.5">
+                    <div className="flex items-start gap-2">
+                      <AlertCircle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+                      <div className="space-y-1 flex-1">
+                        <div className="font-bold text-amber-950">
+                          Loss of Pay (LWP) Applicable: {preview.lwpDays} of {preview.totalDays} day(s)
+                        </div>
+                        <p className="leading-relaxed">
+                          {preview.warningMessage ||
+                            `Your quota is exhausted for this period. ${preview.lwpDays} day(s) will be approved as LWP.`}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          <span className="inline-flex items-center rounded-md bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">
+                            Paid: {preview.paidDays} day(s)
+                          </span>
+                          <span className="inline-flex items-center rounded-md bg-rose-100 px-2 py-0.5 font-semibold text-rose-800">
+                            LWP: {preview.lwpDays} day(s)
+                          </span>
+                          {preview.estimatedLopDeduction > 0 && (
+                            <span className="inline-flex items-center rounded-md bg-white border border-amber-200 px-2 py-0.5 font-bold text-rose-700">
+                              Est. Salary Deduction: ₹
+                              {preview.estimatedLopDeduction.toLocaleString("en-IN", {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-[11px] text-emerald-800 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-semibold">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                        Covered by paid quota ({preview.paidDays} Paid day(s), 0 LWP)
+                      </span>
+                      {preview.periodBreakdown[0] && (
+                        <span className="font-mono text-[10px] text-emerald-700">
+                          {preview.periodBreakdown[0].periodLabel}:{" "}
+                          {preview.periodBreakdown[0].remainingBeforeRequest}/
+                          {preview.periodBreakdown[0].quota} left
+                        </span>
+                      )}
+                    </div>
+                    {preview.warningMessage && (
+                      <p className="text-[11px] text-amber-800 font-medium">
+                        {preview.warningMessage}
+                      </p>
+                    )}
+                  </div>
+                )
+              ) : null}
             </div>
 
             {/* Reason */}

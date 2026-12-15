@@ -492,6 +492,11 @@ model LeaveRequest {
   policy          LeaveTypePolicy? @relation(fields: [policyId], references: [id], onDelete: SetNull)
   startDate       DateTime         @db.Date
   endDate         DateTime         @db.Date
+  totalDays       Decimal          @default(1.0) @db.Decimal(5, 1)
+  paidDays        Decimal          @default(1.0) @db.Decimal(5, 1)
+  lwpDays         Decimal          @default(0.0) @db.Decimal(5, 1)
+  isLwp           Boolean          @default(false)
+  lwpDates        Json?
   reason          String?
   documentPath    String?
   documentName    String?

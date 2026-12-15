@@ -28,13 +28,17 @@ import {
   duplicateSalarySlipApi,
   fetchSalarySlipOptions,
   fetchSalarySlipStats,
+  fetchEmployeePayrollTracker,
   fetchSalarySlips,
   formatMonthYear,
   formatSalaryCurrency,
   formatSlipDate,
+  generateMonthlyPayrollApi,
+  syncSalarySlipLopApi,
   updateSalarySlipStatusApi,
 } from "../../lib/salarySlips";
 import type {
+  MyPayrollTrackerResponse,
   SalarySlipData,
   SalarySlipEmployeeOption,
   SalarySlipStats,
@@ -59,6 +63,7 @@ export default function SalarySlips() {
   const [slips, setSlips] = useState<SalarySlipData[]>([]);
   const [serverStats, setServerStats] = useState<SalarySlipStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [generatingPayroll, setGeneratingPayroll] = useState(false);
   const [busyId, setBusyId] = useState<number | string | null>(null);
 
   const [statusFilter, setStatusFilter] = useState<"ALL" | SalarySlipStatus>("ALL");
@@ -67,6 +72,9 @@ export default function SalarySlips() {
   const [searchQuery, setSearchQuery] = useState("");
   const [previewSlip, setPreviewSlip] = useState<SalarySlipData | null>(null);
   const [printTarget, setPrintTarget] = useState<SalarySlipData | null>(null);
+  const [trackedEmployee, setTrackedEmployee] = useState<SalarySlipEmployeeOption | null>(null);
+  const [trackedDetails, setTrackedDetails] = useState<MyPayrollTrackerResponse | null>(null);
+  const [trackedLoading, setTrackedLoading] = useState(false);
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(
     null,
   );
@@ -170,6 +178,74 @@ export default function SalarySlips() {
     }
   };
 
+  const handleSyncSlipLop = async (slipId: number) => {
+    setBusyId(slipId);
+    try {
+      const updated = await syncSalarySlipLopApi(slipId);
+      setSlips((prev) => prev.map((item) => (Number(item.id) === slipId ? updated : item)));
+      showToast(
+        "success",
+        `Synced ${updated.slipNumber}: ${updated.lopDays} LOP day(s), Net ${formatSalaryCurrency(updated.netPay, updated.currency)}.`,
+      );
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Failed to sync LOP on salary slip.",
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleGenerateMonthlyPayroll = async () => {
+    const label = formatMonthYear(selectedMonth, selectedYear);
+    if (
+      !window.confirm(
+        `Generate draft payroll salary slips for all active employees with configured salaries for ${label}? Existing slips for ${label} will be skipped.`,
+      )
+    ) {
+      return;
+    }
+    setGeneratingPayroll(true);
+    try {
+      const res = await generateMonthlyPayrollApi({
+        payMonth: selectedMonth,
+        payYear: selectedYear,
+        status: "DRAFT",
+      });
+      await loadData();
+      showToast(
+        "success",
+        `Generated ${res.createdCount} payroll slip(s) for ${label}${res.skippedCount > 0 ? ` (${res.skippedCount} skipped)` : ""}.`,
+      );
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Failed to generate monthly payroll.",
+      );
+    } finally {
+      setGeneratingPayroll(false);
+    }
+  };
+
+  const handleOpenEmployeeTracker = async (emp: SalarySlipEmployeeOption) => {
+    setTrackedEmployee(emp);
+    setTrackedDetails(null);
+    setTrackedLoading(true);
+    try {
+      const details = await fetchEmployeePayrollTracker(emp.id, selectedMonth, selectedYear);
+      setTrackedDetails(details);
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Failed to load employee payroll breakdown.",
+      );
+      setTrackedEmployee(null);
+    } finally {
+      setTrackedLoading(false);
+    }
+  };
+
   const handlePrintRecord = (record: SalarySlipData) => {
     setPrintTarget(record);
     window.setTimeout(() => {
@@ -258,9 +334,9 @@ export default function SalarySlips() {
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="page-heading">All Salary Slips</h1>
+            <h1 className="page-heading">Payroll & Salary Slips</h1>
             <p className="page-subheading">
-              Generate, review, issue, and print monthly employee salary slips in one place.
+              Track employee salaries, leave/LWP deductions, and generate, issue, and print monthly payslips.
             </p>
           </div>
 
@@ -276,14 +352,31 @@ export default function SalarySlips() {
             </button>
 
             {canCreate && (
-              <button
-                type="button"
-                onClick={() => navigate("/salary-slips/new")}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d61e7] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1752c8] transition cursor-pointer shadow-sm shadow-blue-600/20"
-              >
-                <Plus className="w-4 h-4" />
-                Add Salary Slip
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={generatingPayroll || loading}
+                  onClick={() => void handleGenerateMonthlyPayroll()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition cursor-pointer shadow-xs disabled:opacity-60"
+                  title={`Bulk generate draft salary slips for ${formatMonthYear(selectedMonth, selectedYear)}`}
+                >
+                  {generatingPayroll ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Banknote className="w-3.5 h-3.5" />
+                  )}
+                  Generate {formatMonthYear(selectedMonth, selectedYear)} Payroll
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => navigate("/salary-slips/new")}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d61e7] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1752c8] transition cursor-pointer shadow-sm shadow-blue-600/20"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add Salary Slip
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -525,11 +618,12 @@ export default function SalarySlips() {
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 uppercase text-[11px] font-bold tracking-wider">
-                        <th className="py-3 px-4 min-w-[220px]">Employee</th>
+                        <th className="py-3 px-4 min-w-[210px]">Employee</th>
                         <th className="py-3 px-4">Code & Department</th>
-                        <th className="py-3 px-4">Bank Details</th>
-                        <th className="py-3 px-4 text-right">Profile Salary</th>
-                        <th className="py-3 px-4 min-w-[250px]">
+                        <th className="py-3 px-4 text-right">Base Salary</th>
+                        <th className="py-3 px-4">Payable / LOP</th>
+                        <th className="py-3 px-4 text-right">Est. Net Pay</th>
+                        <th className="py-3 px-4 min-w-[240px]">
                           {formatMonthYear(selectedMonth, selectedYear)} Slip
                         </th>
                       </tr>
@@ -580,24 +674,45 @@ export default function SalarySlips() {
                               </div>
                             </td>
 
-                            <td className="py-3 px-4">
-                              {emp.bankAccountNumber ? (
-                                <>
-                                  <div className="font-medium text-slate-800">
-                                    {emp.bankName || "Bank Account"}
+                            <td className="py-3 px-4 text-right font-semibold text-slate-800 tabular-nums whitespace-nowrap">
+                              {emp.salary ? formatSalaryCurrency(emp.salary) : "—"}
+                            </td>
+
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              {emp.payrollSummary ? (
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="space-y-0.5">
+                                    <div className="font-semibold text-slate-800">
+                                      {emp.payrollSummary.paidDays} / {emp.payrollSummary.totalDays} days
+                                    </div>
+                                    {emp.payrollSummary.lopDays > 0 ? (
+                                      <div className="text-[11px] font-semibold text-rose-600">
+                                        {emp.payrollSummary.lopDays} LOP (−
+                                        {formatSalaryCurrency(emp.payrollSummary.lopDeduction)})
+                                      </div>
+                                    ) : (
+                                      <div className="text-[11px] text-emerald-600">0 LOP</div>
+                                    )}
                                   </div>
-                                  <div className="font-mono text-[11px] text-slate-500">
-                                    {emp.bankAccountNumber}
-                                    {emp.bankIfscCode ? ` • ${emp.bankIfscCode}` : ""}
-                                  </div>
-                                </>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleOpenEmployeeTracker(emp)}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-blue-300 hover:bg-blue-50 hover:text-[#1d61e7] transition cursor-pointer"
+                                    title="Track leave quota, LWP & salary breakdown"
+                                  >
+                                    <Eye className="w-3 h-3" />
+                                    Track
+                                  </button>
+                                </div>
                               ) : (
-                                <span className="text-[11px] text-slate-400">Not added</span>
+                                <span className="text-[11px] text-slate-400">—</span>
                               )}
                             </td>
 
-                            <td className="py-3 px-4 text-right font-semibold text-slate-800 tabular-nums">
-                              {emp.salary ? formatSalaryCurrency(emp.salary) : "—"}
+                            <td className="py-3 px-4 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                              {emp.salary && emp.payrollSummary
+                                ? formatSalaryCurrency(emp.payrollSummary.estimatedNetPay)
+                                : "—"}
                             </td>
 
                             <td className="py-3 px-4">
@@ -627,6 +742,17 @@ export default function SalarySlips() {
                                   </button>
 
                                   <div className="flex items-center gap-0.5 shrink-0">
+                                    {canEdit && slip.status === "DRAFT" && (
+                                      <button
+                                        type="button"
+                                        disabled={busyId === slip.id}
+                                        onClick={() => void handleSyncSlipLop(Number(slip.id))}
+                                        className="p-1 rounded-md text-slate-400 hover:text-amber-700 hover:bg-amber-50 transition cursor-pointer disabled:opacity-50"
+                                        title="Recalculate LOP & days from latest leaves/attendance"
+                                      >
+                                        <RotateCw className={`w-3.5 h-3.5 ${busyId === slip.id ? "animate-spin" : ""}`} />
+                                      </button>
+                                    )}
                                     {canEdit && (
                                       <button
                                         type="button"
@@ -876,6 +1002,185 @@ export default function SalarySlips() {
           )}
         </div>
       </div>
+
+      {/* Employee Payroll Breakdown Modal (Admin Tracking) */}
+      {trackedEmployee && (
+        <div className="print:hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-100 bg-slate-50/70">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  {trackedEmployee.name} — {formatMonthYear(selectedMonth, selectedYear)} Payroll Breakdown
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {trackedEmployee.employeeCode ? `${trackedEmployee.employeeCode} • ` : ""}
+                  {trackedEmployee.designationTitle || trackedEmployee.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setTrackedEmployee(null);
+                  setTrackedDetails(null);
+                }}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-5 text-xs">
+              {trackedLoading ? (
+                <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-500">
+                  <Loader2 className="w-6 h-6 animate-spin text-[#1d61e7]" />
+                  <span>Loading payroll breakdown...</span>
+                </div>
+              ) : trackedDetails ? (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                      <div className="text-[10px] font-semibold uppercase text-slate-500">Base Salary</div>
+                      <div className="text-sm font-bold text-slate-900 mt-1">
+                        {trackedDetails.employee.salary
+                          ? formatSalaryCurrency(trackedDetails.employee.salary)
+                          : "Not Set"}
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        {formatSalaryCurrency(trackedDetails.payroll.perDayRate ?? 0)}/day
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                      <div className="text-[10px] font-semibold uppercase text-slate-500">Payable Days</div>
+                      <div className="text-sm font-bold text-slate-900 mt-1">
+                        {trackedDetails.payroll.paidDays} / {trackedDetails.payroll.totalDays}
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        {trackedDetails.payroll.lopDays} LOP day(s)
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3">
+                      <div className="text-[10px] font-semibold uppercase text-rose-700">LOP Deduction</div>
+                      <div className="text-sm font-bold text-rose-700 mt-1">
+                        −{formatSalaryCurrency(trackedDetails.payroll.lopDeduction ?? 0)}
+                      </div>
+                      <div className="text-[10px] text-rose-600 mt-0.5">
+                        LWP {trackedDetails.payroll.lwpLeaveDays ?? 0}d • Abs {trackedDetails.payroll.absentDays ?? 0}d • Half {trackedDetails.payroll.halfDays ?? 0}d
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+                      <div className="text-[10px] font-semibold uppercase text-emerald-700">Est. Net Pay</div>
+                      <div className="text-sm font-bold text-emerald-800 mt-1">
+                        {trackedDetails.employee.salary
+                          ? formatSalaryCurrency(trackedDetails.payroll.estimatedNetPay ?? 0)
+                          : "—"}
+                      </div>
+                      {(trackedDetails.payroll.pendingLwpDays ?? 0) > 0 && (
+                        <div className="text-[10px] text-amber-700 mt-0.5">
+                          +{trackedDetails.payroll.pendingLwpDays}d pending LWP
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Leave Quota Summary */}
+                  <div className="rounded-xl border border-slate-200 overflow-hidden">
+                    <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 font-bold text-slate-800">
+                      Leave Quota Status ({formatMonthYear(selectedMonth, selectedYear)})
+                    </div>
+                    <div className="divide-y divide-slate-100">
+                      {(trackedDetails.leaveStats?.policies ?? []).map((p) => (
+                        <div key={p.id} className="px-4 py-2.5 flex items-center justify-between gap-2">
+                          <div>
+                            <span className="font-semibold text-slate-800">{p.name}</span>{" "}
+                            <span className="text-[10px] text-slate-500">
+                              ({p.activePeriodLabel || p.periodLabel})
+                            </span>
+                          </div>
+                          <div className="text-right">
+                            {p.isPaid ? (
+                              <span className={p.remainingDays <= 0 && p.quota > 0 ? "text-rose-600 font-semibold" : "text-slate-700 font-semibold"}>
+                                {p.usedDays}/{p.quota} used • {p.remainingDays} left
+                                {p.lwpDays && p.lwpDays > 0 ? ` (+${p.lwpDays} LWP)` : ""}
+                              </span>
+                            ) : (
+                              <span className="text-slate-500">Unpaid ({p.lwpDays ?? 0}d)</span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Day-by-Day Impact Events */}
+                  <div className="rounded-xl border border-slate-200 overflow-hidden">
+                    <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 font-bold text-slate-800">
+                      Leave & Attendance Salary Impact Events
+                    </div>
+                    {!trackedDetails.payroll.breakdown || trackedDetails.payroll.breakdown.length === 0 ? (
+                      <div className="px-4 py-6 text-center text-slate-500">
+                        No LWP leaves, absences, or half-days recorded this month.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100">
+                        {trackedDetails.payroll.breakdown.map((ev, i) => (
+                          <div key={`${ev.date}-${i}`} className="px-4 py-2.5 flex items-center justify-between gap-2">
+                            <div>
+                              <div className="font-semibold text-slate-800">{ev.label}</div>
+                              <div className="text-[11px] text-slate-500">
+                                {ev.endDate && ev.endDate !== ev.date
+                                  ? `${formatSlipDate(ev.date)} to ${formatSlipDate(ev.endDate)}`
+                                  : formatSlipDate(ev.date)}{" "}
+                                • {ev.days} day(s)
+                              </div>
+                            </div>
+                            <div className="font-semibold tabular-nums">
+                              {ev.type === "PAID_LEAVE" ? (
+                                <span className="text-emerald-700">Paid (₹0)</span>
+                              ) : (
+                                <span className={ev.type === "PENDING_LWP" ? "text-amber-700" : "text-rose-600"}>
+                                  −{formatSalaryCurrency(ev.impactAmount)}
+                                  {ev.type === "PENDING_LWP" ? " (Pending)" : ""}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : null}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-end gap-2">
+              {canCreate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const empId = trackedEmployee.id;
+                    setTrackedEmployee(null);
+                    navigate(`/salary-slips/new?employeeId=${empId}&month=${selectedMonth}&year=${selectedYear}`);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d61e7] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1752c8] cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Generate / Edit Slip
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setTrackedEmployee(null);
+                  setTrackedDetails(null);
+                }}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Preview Modal */}
       {previewSlip && (

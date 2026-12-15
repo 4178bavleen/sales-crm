@@ -25,6 +25,7 @@ import OfferLetters from "./pages/offer-letters/OfferLetters";
 import GenerateOfferLetter from "./pages/offer-letters/GenerateOfferLetter";
 import SalarySlips from "./pages/salary-slips/SalarySlips";
 import AddSalarySlip from "./pages/salary-slips/AddSalarySlip";
+import MyPayroll from "./pages/salary-slips/MyPayroll";
 import RolesAndPermissions from "./pages/permissions/RolesAndPermissions";
 import Notifications from "./pages/notifications/Notifications";
 import AuditLogs from "./pages/audit-logs/AuditLogs";
@@ -87,9 +88,9 @@ function AppShell() {
             <Route path="/users/new" element={<ProtectedRoute adminOnly><EmployeeDetails /></ProtectedRoute>} />
             <Route path="/users/:id" element={<EmployeeDetails />} />
             <Route path="/user-management" element={<ProtectedRoute permission="users.view"><Employees /></ProtectedRoute>} />
-            <Route path="/attendance" element={<ProtectedRoute permission="attendance.view"><Attendance /></ProtectedRoute>} />
-            <Route path="/employee-attendance" element={<ProtectedRoute permission="attendance.view"><Attendance /></ProtectedRoute>} />
-            <Route path="/attendance-management" element={<ProtectedRoute permission="attendance.view"><Attendance /></ProtectedRoute>} />
+            <Route path="/attendance" element={<ProtectedRoute permission={["attendance.view", "attendance.viewAll", "attendance.manage", "attendance.create", "attendance.edit", "attendance.delete"]}><Attendance /></ProtectedRoute>} />
+            <Route path="/employee-attendance" element={<ProtectedRoute permission={["attendance.view", "attendance.viewAll", "attendance.manage", "attendance.create", "attendance.edit", "attendance.delete"]}><Attendance /></ProtectedRoute>} />
+            <Route path="/attendance-management" element={<ProtectedRoute permission={["attendance.view", "attendance.viewAll", "attendance.manage", "attendance.create", "attendance.edit", "attendance.delete"]}><Attendance /></ProtectedRoute>} />
             <Route path="/leaves" element={<ProtectedRoute permission="leave.view"><Leaves /></ProtectedRoute>} />
             <Route path="/leave-management" element={<ProtectedRoute permission="leave.view"><Leaves /></ProtectedRoute>} />
             <Route path="/my-leaves" element={<ProtectedRoute permission="leave.view"><Leaves /></ProtectedRoute>} />
@@ -102,8 +103,11 @@ function AppShell() {
             <Route path="/offer-letters/new" element={<ProtectedRoute permission="offer_letters.create"><GenerateOfferLetter /></ProtectedRoute>} />
             <Route path="/offer-letters/:id/edit" element={<ProtectedRoute permission="offer_letters.edit"><GenerateOfferLetter /></ProtectedRoute>} />
             <Route path="/salary-slips" element={<ProtectedRoute permission="salary_slips.view"><SalarySlips /></ProtectedRoute>} />
+            <Route path="/payroll" element={<ProtectedRoute permission="salary_slips.view"><SalarySlips /></ProtectedRoute>} />
             <Route path="/salary-slip" element={<ProtectedRoute permission="salary_slips.view"><SalarySlips /></ProtectedRoute>} />
             <Route path="/hrms/salary-slips" element={<ProtectedRoute permission="salary_slips.view"><SalarySlips /></ProtectedRoute>} />
+            <Route path="/my-payroll" element={<ProtectedRoute permission={["salary_slips.view_own", "salary_slips.view"]}><MyPayroll /></ProtectedRoute>} />
+            <Route path="/my-salary" element={<ProtectedRoute permission={["salary_slips.view_own", "salary_slips.view"]}><MyPayroll /></ProtectedRoute>} />
             <Route path="/salary-slips/new" element={<ProtectedRoute permission="salary_slips.create"><AddSalarySlip /></ProtectedRoute>} />
             <Route path="/salary-slips/:id/edit" element={<ProtectedRoute permission="salary_slips.edit"><AddSalarySlip /></ProtectedRoute>} />
             <Route path="/permissions" element={<ProtectedRoute permission={["roles.view", "permissions.view"]}><RolesAndPermissions /></ProtectedRoute>} />

@@ -4,6 +4,7 @@ import { ENDPOINTS, apiUrl } from "./endpoints";
 import type {
   LeaveRecord,
   LeaveStats,
+  LeavePreviewResponse,
   ApplyLeavePayload,
   ReviewLeavePayload,
   LeaveFilters,
@@ -43,11 +44,33 @@ export async function fetchMyLeaves(
   );
 }
 
-export async function fetchMyLeaveStats(year?: number): Promise<LeaveStats> {
-  const query = year ? `?year=${year}` : "";
+export async function fetchMyLeaveStats(
+  year?: number,
+  month?: number,
+): Promise<LeaveStats> {
+  const params = new URLSearchParams();
+  if (year) params.set("year", String(year));
+  if (month) params.set("month", String(month));
+  const query = params.toString() ? `?${params.toString()}` : "";
   return request<LeaveStats>(`${ENDPOINTS.leaves.myStats}${query}`, {
     token: authToken(),
   });
+}
+
+export async function fetchLeavePreview(
+  leaveType: string,
+  startDate: string,
+  endDate: string,
+): Promise<LeavePreviewResponse> {
+  const params = new URLSearchParams({
+    leaveType,
+    startDate,
+    endDate,
+  });
+  return request<LeavePreviewResponse>(
+    `${ENDPOINTS.leaves.myPreview}?${params.toString()}`,
+    { token: authToken() },
+  );
 }
 
 export async function applyLeave(payload: ApplyLeavePayload): Promise<LeaveRecord> {

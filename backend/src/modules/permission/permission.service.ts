@@ -1,5 +1,6 @@
 
 import { prisma } from '../../config/database.js'
+import { logAudit } from '../audit/audit.service.js'
 
 export class PermissionServiceError extends Error {
   constructor(
@@ -274,7 +275,69 @@ export async function replaceRolePermissions(
     }
   })
 
-  return getRolePermissions(roleId)
+  const updated = await getRolePermissions(roleId)
+
+  void logAudit({
+    action: 'UPDATE',
+    entityType: 'ROLE_PERMISSIONS',
+    entityId: roleId,
+    after: {
+      roleId,
+      roleName: role.name,
+      permissions: updated.permissions.map((p) => p.code),
+    },
+  })
+
+  return updated
+}
+
+/**
+ * Ensures module permission codes exist and are always assigned to ADMIN.
+ * Returns newly created permissions so non-ADMIN defaults are only seeded once
+ * and never overwrite manual Roles & Permissions edits on server restart.
+ */
+export async function syncModulePermissions(
+  definitions: ReadonlyArray<readonly [code: string, description: string]>,
+) {
+  const codes = definitions.map(([code]) => code)
+  const existingBefore = await prisma.permission.findMany({
+    where: { code: { in: codes } },
+    select: { code: true },
+  })
+  const existingCodes = new Set(existingBefore.map((p) => p.code))
+
+  for (const [code, description] of definitions) {
+    await prisma.permission.upsert({
+      where: { code },
+      update: { description },
+      create: { code, description },
+    })
+  }
+
+  const permissions = await prisma.permission.findMany({
+    where: { code: { in: codes } },
+    select: { id: true, code: true },
+  })
+
+  const adminRole = await prisma.role.findUnique({
+    where: { name: 'ADMIN' },
+    select: { id: true },
+  })
+
+  if (adminRole && permissions.length > 0) {
+    await prisma.rolePermission.createMany({
+      data: permissions.map((p) => ({
+        roleId: adminRole.id,
+        permissionId: p.id,
+      })),
+      skipDuplicates: true,
+    })
+  }
+
+  return {
+    permissions,
+    newlyCreatedPermissions: permissions.filter((p) => !existingCodes.has(p.code)),
+  }
 }
 
 

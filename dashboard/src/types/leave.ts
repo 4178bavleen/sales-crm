@@ -43,11 +43,13 @@ export type PolicyStatCard = {
   quota: number;
   period: LeaveAccrualPeriod;
   periodLabel: string;
+  activePeriodLabel?: string;
   isPaid: boolean;
   requiresDocument: boolean;
   documentDescription?: string | null;
   description?: string | null;
   usedDays: number;
+  lwpDays?: number;
   remainingDays: number;
 };
 
@@ -84,6 +86,17 @@ export type LeaveRecord = {
   leaveType: string;
   startDate: string;
   endDate: string;
+  totalDays?: number;
+  paidDays?: number;
+  lwpDays?: number;
+  isLwp?: boolean;
+  lwpDates?: string[];
+  approvalPreview?: {
+    paidDays: number;
+    lwpDays: number;
+    isLwp: boolean;
+    warningMessage: string | null;
+  };
   reason: string;
   documentPath?: string | null;
   documentName?: string | null;
@@ -100,12 +113,47 @@ export type LeaveRecord = {
 
 export type LeaveStats = {
   year: number;
+  month?: number;
+  monthLabel?: string;
   pendingRequests: number;
   totalApprovedDays: number;
+  lwpDaysThisMonth?: number;
+  lwpDaysThisYear?: number;
   daysByType: Record<string, number>;
   policies?: PolicyStatCard[];
   remainingBalance: Record<string, number>;
   annualQuota: Record<string, number>;
+};
+
+export type LeavePreviewResponse = {
+  policy: {
+    id: number | null;
+    code: string;
+    name: string;
+    quota: number;
+    period: LeaveAccrualPeriod;
+    isPaid: boolean;
+  };
+  totalDays: number;
+  paidDays: number;
+  lwpDays: number;
+  isLwp: boolean;
+  paidDates: string[];
+  lwpDates: string[];
+  monthlySalary: number | null;
+  estimatedLopDeduction: number;
+  pendingPaidDaysInPeriod: number;
+  periodBreakdown: Array<{
+    periodKey: string;
+    periodLabel: string;
+    quota: number;
+    approvedPaidUsed: number;
+    remainingBeforeRequest: number;
+    requestedInPeriod: number;
+    allocatedPaid: number;
+    allocatedLwp: number;
+  }>;
+  warningMessage: string | null;
 };
 
 export type ApplyLeavePayload = {

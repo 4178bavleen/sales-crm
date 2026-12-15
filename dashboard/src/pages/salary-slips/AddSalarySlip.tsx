@@ -27,6 +27,7 @@ import {
   PAYMENT_METHOD_LABELS,
   SALARY_SLIP_STATUS_CONFIG,
   amountInWordsINR,
+  applyLopDeductionToItems,
   computeSlipTotals,
   createDefaultSalarySlip,
   createSampleSalarySlip,
@@ -103,12 +104,33 @@ export default function AddSalarySlip() {
       setSyncingAttendance(true);
       try {
         const summary = await fetchEmployeeAttendanceSummaryForSlip(employeeId, month, year);
-        setSlip((prev) => ({
-          ...prev,
-          totalDays: summary.totalDays,
-          paidDays: summary.paidDays,
-          lopDays: summary.lopDays,
-        }));
+        setSlip((prev) => {
+          const earningsSum = prev.items
+            .filter((i) => i.type === "EARNING")
+            .reduce((acc, i) => acc + (Number(i.amount) || 0), 0);
+          const baseSalary =
+            summary.monthlySalary && summary.monthlySalary > 0
+              ? summary.monthlySalary
+              : earningsSum;
+          const computedLopDeduction =
+            summary.lopDays > 0 && summary.totalDays > 0 && baseSalary > 0
+              ? Math.round((baseSalary / summary.totalDays) * summary.lopDays * 100) / 100
+              : 0;
+          const nextItems = applyLopDeductionToItems(
+            prev.items,
+            summary.lopDays,
+            computedLopDeduction,
+          );
+          const nextTotals = computeSlipTotals(nextItems);
+          return {
+            ...prev,
+            totalDays: summary.totalDays,
+            paidDays: summary.paidDays,
+            lopDays: summary.lopDays,
+            items: nextItems,
+            ...nextTotals,
+          };
+        });
       } catch {
         // Keep manual days if attendance lookup fails
       } finally {
@@ -123,10 +145,9 @@ export default function AddSalarySlip() {
       setCustomDesignationMode(false);
       setCustomDepartmentMode(false);
       setSlip((prev) => {
-        const nextItems =
-          updateSalaryItems && emp.salary && emp.salary > 0
-            ? defaultItemsForSalary(emp.salary)
-            : prev.items;
+        const nextItems = updateSalaryItems
+          ? defaultItemsForSalary(emp.salary && emp.salary > 0 ? emp.salary : 0)
+          : prev.items;
         const totals = computeSlipTotals(nextItems);
         return {
           ...prev,
@@ -220,6 +241,11 @@ export default function AddSalarySlip() {
       active = false;
     };
   }, [editId, employeeIdParam, monthParam, yearParam, applyEmployeeSnapshot, showToast]);
+
+  const selectedEmployee = useMemo(
+    () => employees.find((e) => e.id === slip.employeeId) ?? null,
+    [employees, slip.employeeId],
+  );
 
   const totals = useMemo(() => computeSlipTotals(slip.items), [slip.items]);
   const earnings = useMemo(
@@ -944,9 +970,55 @@ export default function AddSalarySlip() {
             {/* Card 3: Earnings & Deductions */}
             <SectionCard
               title="3. Earnings & Deductions"
-              subtitle="Add salary components and deductions"
+              subtitle="Auto-loaded from Employee Details salary + attendance/LWP deductions"
+              rightAction={
+                selectedEmployee?.salary && selectedEmployee.salary > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSlip((prev) => {
+                        const existingLop = prev.items.filter(
+                          (i) => i.type === "DEDUCTION" && /loss of pay|\blwp\b|\blop\b/i.test(i.label),
+                        );
+                        const existingOtherDed = prev.items.filter(
+                          (i) => i.type === "DEDUCTION" && !/loss of pay|\blwp\b|\blop\b/i.test(i.label),
+                        );
+                        const fresh = defaultItemsForSalary(selectedEmployee.salary!).filter(
+                          (i) => i.type === "EARNING",
+                        );
+                        const nextItems = [
+                          ...fresh,
+                          ...(existingLop.length > 0 || existingOtherDed.length > 0
+                            ? [...existingLop, ...existingOtherDed]
+                            : defaultItemsForSalary(selectedEmployee.salary!).filter(
+                                (i) => i.type === "DEDUCTION",
+                              )),
+                        ];
+                        return { ...prev, items: nextItems, ...computeSlipTotals(nextItems) };
+                      });
+                    }}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-[#1d61e7] hover:bg-blue-50 cursor-pointer"
+                  >
+                    Use Profile Salary ({formatSalaryCurrency(selectedEmployee.salary, slip.currency)})
+                  </button>
+                ) : null
+              }
             >
               <div className="space-y-4">
+                {selectedEmployee && !(selectedEmployee.salary && selectedEmployee.salary > 0) && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[11px] text-amber-900">
+                    <span className="font-bold">Salary not set in Employee Details:</span>{" "}
+                    {selectedEmployee.name} does not have a Monthly Salary configured yet. Set it under{" "}
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/employees/${selectedEmployee.id}`)}
+                      className="font-semibold underline hover:text-amber-950 cursor-pointer"
+                    >
+                      Employee Details → Company
+                    </button>{" "}
+                    or enter amounts manually below.
+                  </div>
+                )}
                 {/* Earnings */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">

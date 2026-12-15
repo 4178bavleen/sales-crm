@@ -5,18 +5,25 @@ import {
   createSalarySlip,
   deleteSalarySlip,
   duplicateSalarySlip,
+  generateMonthlyPayroll,
   getEmployeeAttendanceSummary,
+  getMyPayrollTracker,
+  getMySalarySlipById,
   getSalarySlipById,
   getSalarySlipOptions,
   getSalarySlipStats,
+  listMySalarySlips,
   listSalarySlips,
   SalarySlipError,
+  syncSalarySlipLop,
   updateSalarySlip,
   updateSalarySlipStatus,
 } from './salary-slip.service.js'
 import {
   attendanceSummaryQuerySchema,
   createSalarySlipSchema,
+  generateMonthlyPayrollSchema,
+  myPayrollTrackerQuerySchema,
   salarySlipFilterSchema,
   salarySlipIdSchema,
   updateSalarySlipSchema,
@@ -206,6 +213,99 @@ export async function deleteSalarySlipController(
     const id = salarySlipIdSchema.parse(req.params.id)
     const actorId = req.user!.id
     const data = await deleteSalarySlip(id, actorId)
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    handleSalarySlipError(error, res, next)
+  }
+}
+
+export async function generateMonthlyPayrollController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const payload = generateMonthlyPayrollSchema.parse(req.body)
+    const actorId = req.user!.id
+    const data = await generateMonthlyPayroll(payload, actorId)
+    res.status(201).json({ success: true, data })
+  } catch (error) {
+    handleSalarySlipError(error, res, next)
+  }
+}
+
+export async function syncSalarySlipLopController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const id = salarySlipIdSchema.parse(req.params.id)
+    const actorId = req.user!.id
+    const data = await syncSalarySlipLop(id, actorId)
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    handleSalarySlipError(error, res, next)
+  }
+}
+
+export async function getMyPayrollTrackerController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const query = myPayrollTrackerQuerySchema.parse(req.query)
+    const data = await getMyPayrollTracker(
+      req.user!.id,
+      query.payMonth,
+      query.payYear,
+    )
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    handleSalarySlipError(error, res, next)
+  }
+}
+
+export async function getEmployeePayrollTrackerController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const query = attendanceSummaryQuerySchema.parse(req.query)
+    const data = await getMyPayrollTracker(
+      query.employeeId,
+      query.payMonth,
+      query.payYear,
+    )
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    handleSalarySlipError(error, res, next)
+  }
+}
+
+export async function listMySalarySlipsController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const data = await listMySalarySlips(req.user!.id)
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    handleSalarySlipError(error, res, next)
+  }
+}
+
+export async function getMySalarySlipByIdController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const id = salarySlipIdSchema.parse(req.params.id)
+    const data = await getMySalarySlipById(req.user!.id, id)
     res.status(200).json({ success: true, data })
   } catch (error) {
     handleSalarySlipError(error, res, next)

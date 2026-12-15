@@ -120,6 +120,7 @@ export interface SystemPageItem {
   tags: string[];
   permission?: string | string[];
   adminOnly?: boolean;
+  hideForAdmin?: boolean;
 }
 
 export interface GlobalSearchResults {

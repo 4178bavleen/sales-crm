@@ -9,6 +9,8 @@ import {
   createAttendanceSchema,
   updateAttendanceSchema,
   listAttendanceSchema,
+  monthlyAttendanceSchema,
+  selfPunchSchema,
   attendanceIdSchema,
 } from './attendance.validation.js'
 
@@ -106,6 +108,73 @@ export async function getAttendanceByIdController(
   }
 }
 
+export async function getMonthlyAttendanceController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const input = monthlyAttendanceSchema.parse(req.query)
+    const viewer = await attendanceViewer(req)
+    const result = await attendanceService.getMonthlyAttendance(input, viewer)
+
+    res.status(200).json({
+      success: true,
+      data: result,
+    })
+  } catch (error) {
+    handleError(error, res, next)
+  }
+}
+
+export async function selfCheckInController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const viewer = await attendanceViewer(req)
+    if (!viewer) {
+      res.status(401).json({ success: false, message: 'Authentication required' })
+      return
+    }
+    const input = selfPunchSchema.parse(req.body ?? {})
+    const record = await attendanceService.selfCheckIn(input, viewer)
+
+    res.status(200).json({
+      success: true,
+      message: 'Checked in successfully',
+      data: record,
+    })
+  } catch (error) {
+    handleError(error, res, next)
+  }
+}
+
+export async function selfCheckOutController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const viewer = await attendanceViewer(req)
+    if (!viewer) {
+      res.status(401).json({ success: false, message: 'Authentication required' })
+      return
+    }
+    const input = selfPunchSchema.parse(req.body ?? {})
+    const record = await attendanceService.selfCheckOut(input, viewer)
+
+    res.status(200).json({
+      success: true,
+      message: 'Checked out successfully',
+      data: record,
+    })
+  } catch (error) {
+    handleError(error, res, next)
+  }
+}
+
 export async function saveBulkAttendanceController(
   req: AuthenticatedRequest,
   res: Response,
@@ -113,7 +182,8 @@ export async function saveBulkAttendanceController(
 ): Promise<void> {
   try {
     const input = bulkAttendanceSchema.parse(req.body)
-    const result = await attendanceService.saveBulkAttendance(input, req.user?.id)
+    const viewer = await attendanceViewer(req)
+    const result = await attendanceService.saveBulkAttendance(input, viewer)
 
     res.status(200).json({
       success: true,

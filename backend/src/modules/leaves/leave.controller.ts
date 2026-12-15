@@ -8,6 +8,7 @@ import {
   listLeavesQuerySchema,
   reviewLeaveSchema,
   leaveIdSchema,
+  previewLeaveQuerySchema,
   createLeavePolicySchema,
   updateLeavePolicySchema,
 } from './leave.validation.js'
@@ -69,11 +70,38 @@ export async function getMyLeaveStatsController(
   try {
     const userId = req.user!.id
     const year = req.query.year ? Number(req.query.year) : undefined
-    const stats = await leaveService.getMyLeaveStats(userId, year)
+    const month = req.query.month ? Number(req.query.month) : undefined
+    const stats = await leaveService.getMyLeaveStats(
+      userId,
+      Number.isFinite(year) ? year : undefined,
+      Number.isFinite(month) ? month : undefined
+    )
 
     res.status(200).json({
       success: true,
       data: stats,
+    })
+  } catch (error) {
+    handleError(error, res, next)
+  }
+}
+
+/**
+ * GET /api/v1/leaves/my/preview
+ */
+export async function previewMyLeaveController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const userId = req.user!.id
+    const query = previewLeaveQuerySchema.parse(req.query)
+    const preview = await leaveService.previewLeaveImpact(userId, query)
+
+    res.status(200).json({
+      success: true,
+      data: preview,
     })
   } catch (error) {
     handleError(error, res, next)

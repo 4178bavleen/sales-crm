@@ -71,11 +71,28 @@ export const updateLeavePolicySchema = createLeavePolicySchema.partial()
 export type CreateLeavePolicyInput = z.infer<typeof createLeavePolicySchema>
 export type UpdateLeavePolicyInput = z.infer<typeof updateLeavePolicySchema>
 
+export const previewLeaveQuerySchema = z
+  .object({
+    leaveType: z.string().trim().min(1, 'Leave category is required'),
+    startDate: z
+      .string()
+      .regex(dateRegex, 'Start date must be in YYYY-MM-DD format'),
+    endDate: z
+      .string()
+      .regex(dateRegex, 'End date must be in YYYY-MM-DD format'),
+  })
+  .refine((data) => data.startDate <= data.endDate, {
+    message: 'Start date cannot be after end date',
+    path: ['endDate'],
+  })
+
+export type PreviewLeaveQueryInput = z.infer<typeof previewLeaveQuerySchema>
+
 export const listLeavesQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   status: z.enum(LEAVE_STATUSES).optional(),
-  leaveType: z.enum(LEAVE_TYPES).optional(),
+  leaveType: z.string().trim().min(1).optional(),
   userId: z.coerce.number().int().positive().optional(),
   startDate: z.string().regex(dateRegex).optional(),
   endDate: z.string().regex(dateRegex).optional(),

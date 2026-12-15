@@ -103,6 +103,20 @@ export const attendanceSummaryQuerySchema = z.object({
   payYear: z.coerce.number().int().min(2000).max(2100),
 })
 
+export const myPayrollTrackerQuerySchema = z.object({
+  payMonth: z.coerce.number().int().min(1).max(12).optional(),
+  payYear: z.coerce.number().int().min(2000).max(2100).optional(),
+})
+
+export const generateMonthlyPayrollSchema = z.object({
+  payMonth: z.coerce.number().int().min(1).max(12),
+  payYear: z.coerce.number().int().min(2000).max(2100),
+  issueDate: z.string().optional(),
+  status: z.enum(['DRAFT', 'ISSUED']).default('DRAFT'),
+  employeeIds: z.array(z.coerce.number().int().positive()).optional(),
+})
+
 export type CreateSalarySlipInput = z.infer<typeof createSalarySlipSchema>
 export type UpdateSalarySlipInput = z.infer<typeof updateSalarySlipSchema>
 export type SalarySlipFilterInput = z.infer<typeof salarySlipFilterSchema>
+export type GenerateMonthlyPayrollInput = z.infer<typeof generateMonthlyPayrollSchema>

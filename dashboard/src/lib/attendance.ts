@@ -11,6 +11,9 @@ import {
   type AttendanceOptionsResponse,
   type AttendanceRecord,
   type AttendanceStatus,
+  type MonthlyAttendanceFilters,
+  type MonthlyAttendanceResponse,
+  type SelfPunchInput,
 } from "../types/attendance";
 
 function authToken(): string {
@@ -25,12 +28,42 @@ export function attendanceQuery(filters: AttendanceFilters): string {
   if (filters.limit) params.set("limit", String(filters.limit));
   if (filters.search?.trim()) params.set("search", filters.search.trim());
   if (filters.userId) params.set("userId", String(filters.userId));
+  if (filters.departmentId) params.set("departmentId", String(filters.departmentId));
   if (filters.status) params.set("status", filters.status);
   if (filters.date) params.set("date", filters.date);
   if (filters.from) params.set("from", filters.from);
   if (filters.to) params.set("to", filters.to);
   const query = params.toString();
   return query ? `?${query}` : "";
+}
+
+export async function fetchMonthlyAttendance(
+  filters: MonthlyAttendanceFilters,
+): Promise<MonthlyAttendanceResponse> {
+  const params = new URLSearchParams({ month: filters.month });
+  if (filters.userId) params.set("userId", String(filters.userId));
+  if (filters.departmentId) params.set("departmentId", String(filters.departmentId));
+  if (filters.search?.trim()) params.set("search", filters.search.trim());
+  return request<MonthlyAttendanceResponse>(
+    `${ENDPOINTS.attendance.monthly}?${params.toString()}`,
+    { token: authToken() },
+  );
+}
+
+export async function selfCheckIn(input: SelfPunchInput = {}): Promise<AttendanceRecord> {
+  return request<AttendanceRecord>(ENDPOINTS.attendance.selfCheckIn, {
+    method: "POST",
+    body: input,
+    token: authToken(),
+  });
+}
+
+export async function selfCheckOut(input: SelfPunchInput = {}): Promise<AttendanceRecord> {
+  return request<AttendanceRecord>(ENDPOINTS.attendance.selfCheckOut, {
+    method: "POST",
+    body: input,
+    token: authToken(),
+  });
 }
 
 export async function fetchAttendance(
@@ -135,7 +168,43 @@ export function formatWorkingTime(minutes: number): string {
 }
 
 export function todayInputValue(): string {
-  return new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function currentTimeInputValue(): string {
+  const now = new Date();
+  const hours = String(now.getHours()).padStart(2, "0");
+  const minutes = String(now.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
+
+export function currentMonthInputValue(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+}
+
+export function parseShiftTimeToMinutes(shift: string | null | undefined): number | null {
+  if (!shift) return null;
+  const match = shift.trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+  if (!match) return null;
+  let hour = Number(match[1]);
+  const minute = Number(match[2]);
+  const meridiem = match[3]?.toUpperCase();
+  if (minute < 0 || minute > 59) return null;
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return null;
+    if (meridiem === "PM" && hour !== 12) hour += 12;
+    if (meridiem === "AM" && hour === 12) hour = 0;
+  } else if (hour < 0 || hour > 23) {
+    return null;
+  }
+  return hour * 60 + minute;
 }
 
 export function attendanceFormValues(record: AttendanceRecord): AttendanceFormValues {

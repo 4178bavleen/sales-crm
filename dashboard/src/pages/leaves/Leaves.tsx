@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { Link } from "react-router-dom";
 import {
   Plus,
   Clock,
@@ -24,6 +25,7 @@ import {
   ExternalLink,
   FileText,
   Settings2,
+  Banknote,
 } from "lucide-react";
 import { getSession } from "../../lib/auth";
 import {
@@ -212,10 +214,15 @@ export default function Leaves() {
   const handleApprove = async (leaveId: number) => {
     setActionLoadingId(leaveId);
     try {
-      await reviewLeave(leaveId, { action: "APPROVE" });
+      const updated = await reviewLeave(leaveId, { action: "APPROVE" });
+      const lwpDays = Number(updated?.lwpDays ?? 0);
+      const paidDays = Number(updated?.paidDays ?? 0);
       setFeedback({
         type: "success",
-        message: "Leave request approved! Attendance records updated automatically.",
+        message:
+          lwpDays > 0
+            ? `Leave approved (${paidDays} Paid, ${lwpDays} LWP — quota exhausted). Attendance & payroll LOP updated.`
+            : "Leave request approved! Attendance records updated automatically.",
       });
       loadRecords();
       loadStats();
@@ -303,6 +310,24 @@ export default function Leaves() {
             <span>Refresh</span>
           </button>
 
+          {user?.role?.toUpperCase() === "ADMIN" ? (
+            <Link
+              to="/salary-slips"
+              className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 shadow-xs hover:bg-emerald-100 transition"
+            >
+              <Banknote size={14} />
+              <span>Manage Payroll</span>
+            </Link>
+          ) : (
+            <Link
+              to="/my-payroll"
+              className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 shadow-xs hover:bg-emerald-100 transition"
+            >
+              <Banknote size={14} />
+              <span>My Salary Tracker</span>
+            </Link>
+          )}
+
           <button
             type="button"
             onClick={() => setShowApplyModal(true)}
@@ -377,8 +402,17 @@ export default function Leaves() {
                     subtext={
                       <div className="space-y-1 pt-0.5">
                         <div className="flex items-center justify-between text-[11px] text-slate-500 font-medium">
-                          <span>{policy.usedDays} of {policy.quota} used</span>
-                          <span className="font-semibold text-slate-700">{policy.periodLabel}</span>
+                          <span>
+                            {policy.usedDays} of {policy.quota} used
+                            {policy.lwpDays && policy.lwpDays > 0 ? (
+                              <span className="ml-1 text-rose-600 font-semibold">
+                                (+{policy.lwpDays} LWP)
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="font-semibold text-slate-700">
+                            {policy.activePeriodLabel || policy.periodLabel}
+                          </span>
                         </div>
                         <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
                           <div
@@ -452,15 +486,15 @@ export default function Leaves() {
           )}
 
           <StatCard
-            label="Approved Days"
-            value={`${stats.totalApprovedDays} Days`}
+            label="LWP / Unpaid Days"
+            value={`${stats.lwpDaysThisMonth ?? 0} Days`}
             subtext={
               <div className="text-[11px] text-slate-500 font-medium pt-1">
-                Company time-off taken this year
+                {stats.monthLabel || "This month"} • {stats.lwpDaysThisYear ?? 0} LWP days in {stats.year}
               </div>
             }
-            icon={CheckCircle2}
-            color="sky"
+            icon={ShieldAlert}
+            color="rose"
           />
 
           <StatCard
@@ -661,6 +695,13 @@ export default function Leaves() {
                         >
                           {typeInfo.label}
                         </span>
+                        {((leave.lwpDays ?? 0) > 0 || leave.approvalPreview?.isLwp) && (
+                          <span className="inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                            {(leave.paidDays ?? 0) > 0 || (leave.approvalPreview?.paidDays ?? 0) > 0
+                              ? `${leave.approvalPreview?.paidDays ?? leave.paidDays} Paid / ${leave.approvalPreview?.lwpDays ?? leave.lwpDays} LWP`
+                              : `LWP (${leave.approvalPreview?.lwpDays ?? leave.lwpDays}d)`}
+                          </span>
+                        )}
                       </div>
                       <span
                         className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${statusInfo.badgeClass}`}
@@ -856,11 +897,20 @@ export default function Leaves() {
 
                       {/* Leave Category Badge */}
                       <td className="py-3.5 px-4">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${typeInfo.badgeClass}`}
-                        >
-                          {typeInfo.label}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${typeInfo.badgeClass}`}
+                          >
+                            {typeInfo.label}
+                          </span>
+                          {((leave.lwpDays ?? 0) > 0 || leave.approvalPreview?.isLwp) && (
+                            <span className="inline-flex items-center rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                              {(leave.paidDays ?? 0) > 0 || (leave.approvalPreview?.paidDays ?? 0) > 0
+                                ? `${leave.approvalPreview?.paidDays ?? leave.paidDays} Paid + ${leave.approvalPreview?.lwpDays ?? leave.lwpDays} LWP`
+                                : `LWP • ${leave.approvalPreview?.lwpDays ?? leave.lwpDays} day(s)`}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Duration & Dates */}
@@ -914,6 +964,14 @@ export default function Leaves() {
                             Rejection Note: {leave.rejectionReason}
                           </div>
                         )}
+                        {activeTab === "approvals" &&
+                          leave.status === "PENDING" &&
+                          leave.approvalPreview?.isLwp && (
+                            <div className="mt-1 text-[11px] font-medium text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                              {leave.approvalPreview.warningMessage ||
+                                `Quota exhausted — approving will mark ${leave.approvalPreview.lwpDays} day(s) as LWP.`}
+                            </div>
+                          )}
                       </td>
 
                       {/* Status */}

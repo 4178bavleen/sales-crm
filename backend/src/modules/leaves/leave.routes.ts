@@ -4,6 +4,7 @@ import { requirePermission } from '../permission/permission.middleware.js'
 import {
   getMyLeavesController,
   getMyLeaveStatsController,
+  previewMyLeaveController,
   applyLeaveController,
   cancelMyLeaveController,
   getAllLeavesController,
@@ -34,6 +35,7 @@ router.delete('/policies/:id', requirePermission('leave.manage'), deleteLeavePol
 // Employee Self-Service endpoints (Accessible to all authenticated employees)
 router.get('/my', getMyLeavesController)
 router.get('/my/stats', getMyLeaveStatsController)
+router.get('/my/preview', previewMyLeaveController)
 router.post('/my', uploadLeaveDocument, applyLeaveController)
 router.post('/my/:id/cancel', cancelMyLeaveController)
 
