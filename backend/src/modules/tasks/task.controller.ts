@@ -78,12 +78,9 @@ export async function listTasksController(
     const query = req.query;
 
     const userId = Number(req.user?.id);
-    const userPermissions = req.user?.permissions || [];
-    const canManageAllTasks =
-      userPermissions.includes('tasks.edit') ||
-      userPermissions.includes('tasks.manage') ||
-      userPermissions.includes('tasks.delete');
-    const isAdmin = canManageAllTasks;
+    const role = (req.user?.role ?? '').toUpperCase();
+    const canViewAllTasks = role === 'ADMIN' || role === 'SALES_MANAGER';
+    const isAdmin = canViewAllTasks;
 
     if (!userId || !Number.isSafeInteger(userId)) {
       res.status(401).json({
@@ -108,13 +105,10 @@ export async function listTasksController(
         | 'URGENT'
         | undefined,
 
-      // Admin sees all tasks (or filters by assignedToId if specified); employees only see their assigned tasks.
+      // Admin/Manager see all tasks (or filter by assignedToId); employees only see their own assigned/created tasks.
       assignedToId: query.assignedToId ? parseId(query.assignedToId, 'assignedToId') : undefined,
       userId,
       isAdmin,
-
-
-
 
       dueFrom: query.dueFrom
         ? new Date(String(query.dueFrom))
@@ -145,13 +139,27 @@ export async function listTasksController(
   }
 }
 
+function canViewAllTasks(req: AuthenticatedRequest): boolean {
+  const role = (req.user?.role ?? '').toUpperCase()
+  return role === 'ADMIN' || role === 'SALES_MANAGER'
+}
+
+function assertTaskAccess(req: AuthenticatedRequest, task: { assignedToId: number; createdById: number }) {
+  if (canViewAllTasks(req)) return
+  const userId = Number(req.user?.id)
+  if (task.assignedToId !== userId && task.createdById !== userId) {
+    throw new TaskServiceError('You do not have access to this task', 403)
+  }
+}
+
 export async function getTaskController(
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response,
   next: NextFunction,
 ) {
   try {
     const task = await getTaskById(parseId(req.params.id))
+    assertTaskAccess(req, task)
 
     res.json({ success: true, data: task })
   } catch (error) {
@@ -160,7 +168,7 @@ export async function getTaskController(
 }
 
 export async function updateTaskController(
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response,
   next: NextFunction,
 ) {
@@ -178,10 +186,14 @@ export async function updateTaskController(
       return
     }
 
+    const taskId = parseId(req.params.id)
+    const existing = await getTaskById(taskId)
+    assertTaskAccess(req, existing)
+
     const task = await updateTask(
-      parseId(req.params.id),
+      taskId,
       data,
-      actorId(req as AuthenticatedRequest),
+      actorId(req),
     )
 
     res.json({
@@ -218,8 +230,12 @@ export async function updateTaskStatusController(
       ? parseId(req.body.cancelReasonId, 'cancelReasonId')
       : undefined
 
+    const taskId = parseId(req.params.id)
+    const existing = await getTaskById(taskId)
+    assertTaskAccess(req, existing)
+
     const task = await updateTaskStatus(
-      parseId(req.params.id),
+      taskId,
       status,
       actorId(req),
       req.body.completionNote,
@@ -238,12 +254,16 @@ export async function updateTaskStatusController(
 }
 
 export async function deleteTaskController(
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response,
   next: NextFunction,
 ) {
   try {
-    await deleteTask(parseId(req.params.id))
+    const taskId = parseId(req.params.id)
+    const existing = await getTaskById(taskId)
+    assertTaskAccess(req, existing)
+
+    await deleteTask(taskId)
 
     res.json({
       success: true,
@@ -277,12 +297,9 @@ export async function getFollowUpStatsController(
 ) {
   try {
     const userId = Number(req.user?.id);
-    const userPermissions = req.user?.permissions || [];
-    const canManageAllTasks =
-      userPermissions.includes('tasks.edit') ||
-      userPermissions.includes('tasks.manage') ||
-      userPermissions.includes('tasks.delete');
-    const isAdmin = canManageAllTasks;
+    const role = (req.user?.role ?? '').toUpperCase();
+    const canViewAllTasks = role === 'ADMIN' || role === 'SALES_MANAGER';
+    const isAdmin = canViewAllTasks;
 
     if (!userId || !Number.isSafeInteger(userId)) {
       res.status(401).json({

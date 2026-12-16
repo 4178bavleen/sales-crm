@@ -61,8 +61,8 @@ const navSections: NavSection[] = [
     key: "overview",
     title: "OVERVIEW",
     items: [
-      { name: "Dashboard", path: "/", icon: Home },
-      { name: "Calendar", path: "/calendar", icon: Calendar, permission: ["tasks.view", "meetings.view"] },
+      { name: "Dashboard", path: "/dashboard", icon: Home, adminOnly: true },
+      { name: "Calendar", path: "/calendar", icon: Calendar, permission: ["calendar.view", "tasks.view", "meetings.view"] },
       { name: "Tasks", path: "/tasks", icon: CheckSquare, permission: "tasks.view" },
       { name: "Meetings", path: "/meetings", icon: CalendarDays, permission: "meetings.view" },
       { name: "Daily Calls", path: "/daily-calls", icon: PhoneCall, permission: ["tasks.view", "leads.view"] },

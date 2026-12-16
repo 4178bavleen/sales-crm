@@ -29,8 +29,12 @@ export async function loginUser(input: LoginInput) {
   })
 
   // Use the same response for unknown emails and incorrect passwords.
-  if (!user || !user.isActive || user.deletedAt) {
+  if (!user || user.deletedAt) {
     throw new AuthError('Invalid email or password', 401)
+  }
+
+  if (!user.isActive) {
+    throw new AuthError('Employee account disabled', 403)
   }
 
   const passwordMatches = await bcrypt.compare(
@@ -74,7 +78,6 @@ export async function getUserProfile(userId: number) {
   const user = await prisma.user.findFirst({
     where: {
       id: userId,
-      isActive: true,
       deletedAt: null,
     },
     include: {
@@ -90,6 +93,10 @@ export async function getUserProfile(userId: number) {
 
   if (!user) {
     throw new AuthError('User not found or inactive', 401)
+  }
+
+  if (!user.isActive) {
+    throw new AuthError('Employee account disabled', 403)
   }
 
   const permissions = user.role.permissions

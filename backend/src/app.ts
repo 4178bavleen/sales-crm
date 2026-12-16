@@ -38,6 +38,7 @@ import leaveRoutes from './modules/leaves/leave.routes.js'
 import offerLetterRoutes from './modules/offer-letters/offer-letter.routes.js'
 import salarySlipRoutes from './modules/salary-slips/salary-slip.routes.js'
 import employeeDocumentRoutes from './modules/employee-documents/employee-document.routes.js'
+import calendarRoutes from './modules/calendar/calendar.routes.js'
 
 
 const app = express()
@@ -133,6 +134,7 @@ app.use('/api/v1/leaves', leaveRoutes)
 app.use('/api/v1/offer-letters', offerLetterRoutes)
 app.use('/api/v1/salary-slips', salarySlipRoutes)
 app.use('/api/v1/employee-documents', employeeDocumentRoutes)
+app.use('/api/v1/calendar', calendarRoutes)
 app.use(notFoundMiddleware)
 app.use(errorMiddleware)
 

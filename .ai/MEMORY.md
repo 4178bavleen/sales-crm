@@ -44,9 +44,9 @@ Internal Sales CRM & HRMS web application for managing the full sales lifecycle 
 | `backend/src/config/env.ts` | Zod-validated environment variables (`NODE_ENV`, `PORT`, `DATABASE_URL`, `FRONTEND_URL`, `JWT_SECRET`) |
 | `backend/src/config/database.ts` | Shared `PrismaClient` instance using `@prisma/adapter-pg` |
 | `backend/src/common/` | `AsyncLocalStorage` request context (`request-context.ts`), `AppError` (`AppErrors.ts`), error/logger/404 middleware, and `reminder-scheduler.service.ts` |
-| `backend/src/modules/` | Feature modules (26 directories — see Section 4) |
-| `backend/prisma/schema.prisma` | Complete PostgreSQL schema (CRM, Finance, HRMS, Offer Letters, Salary Slips, Settings, Audit) |
-| `backend/prisma/migrations/` | Versioned SQL migrations (28 migrations as of `20261215153000_add_leave_lwp_tracking`) |
+| `backend/src/modules/` | Feature modules (27 directories — see Section 4) |
+| `backend/prisma/schema.prisma` | Complete PostgreSQL schema (CRM, Finance, HRMS, Calendar, Offer Letters, Salary Slips, Settings, Audit) |
+| `backend/prisma/migrations/` | Versioned SQL migrations (29 migrations as of `20261215173000_add_calendar_events`) |
 | `backend/prisma/seed/` | Seed scripts (`index.ts`, `role.seed.ts`, `permission.seed.ts`, `admin.seed.ts`, `leadSource.seed.ts`, `pipelineStage.seed.ts`, `target.seed.ts`) |
 | `dashboard/src/App.tsx` | All client routes and `RequireAuth` / `ProtectedRoute` wrappers |
 | `dashboard/src/components/layout/Sidebar.tsx` | Collapsible navigation sections and permission-filtered links |
@@ -64,7 +64,7 @@ Backend modules under `backend/src/modules/`:
 - **Access & Users**: `auth`, `permission`, `users` (`user.routes.ts` + `user-detail.routes.ts`), `audit`
 - **Sales & CRM**: `leads`, `contacts`, `customers`, `deals`, `products-services`, `proposals`, `tasks`, `activities`, `meetings`, `targets`, `reports`, `documents`
 - **Finance**: `invoices`, `expenses`
-- **HRMS, Offer Letters & Salary Slips**: `attendance`, `leaves`, `employee-documents`, `offer-letters`, `salary-slips`
+- **HRMS, Calendar, Offer Letters & Salary Slips**: `attendance`, `leaves`, `calendar`, `employee-documents`, `offer-letters`, `salary-slips`
 - **Messaging & Integrations**: `notifications`, `email`, `whatsapp`, `facebook`
 
 Frontend page folders under `dashboard/src/pages/`:
@@ -76,6 +76,7 @@ Frontend page folders under `dashboard/src/pages/`:
 - **Offer Letters**: Normalized across `OfferLetter` (`offer_letters`), `OfferLetterClause` (`offer_letter_clauses`), and `OfferLetterStatusHistory` (`offer_letter_status_history`), linked to `User`, `HrDepartment`, and `HrDesignation`.
 - **Salary Slips & Payroll**: Normalized across `SalarySlip` (`salary_slips`), `SalarySlipItem` (`salary_slip_items`), and `SalarySlipStatusHistory` (`salary_slip_status_history`), linked to `User`, `HrDepartment`, and `HrDesignation`. Monthly payroll computes calendar-day pro-rata LOP (`monthlySalary / daysInMonth * lopDays`, deduplicating LWP leave dates against `Attendance` `ABSENT`/`HALF_DAY`), supports bulk monthly slip generation (`/api/v1/salary-slips/generate-monthly`), and provides employee self-service tracking (`/my-payroll` via `salary_slips.view_own`, hidden for `ADMIN` in sidebar/search).
 - **Employee Documents**: Stored in `EmployeeDocument` (`hr_employee_documents`) with PostgreSQL binary persistence (`fileData Bytes?`, max 10 MB) and optional `filePath` fallback so uploads persist across Vercel serverless cold starts as well as VPS deployments, plus `EmployeeDocumentVerificationStatus` (`PENDING`, `VERIFIED`, `REJECTED`). Required/requested document lists are configured by Admin in `EmployeeDocumentRequirement` (`hr_employee_document_requirements`) and surfaced on both the Admin checklist and Employee Self-Service portal.
+- **Company Calendar & Holidays**: Stored in `CalendarEvent` (`calendar_events`, enum `CalendarEventType`: `PUBLIC_HOLIDAY`, `COMPANY_HOLIDAY`, `OPTIONAL_HOLIDAY`, `COMPANY_EVENT`) with `/api/v1/calendar` (`calendar.view` auto-granted to all roles, `calendar.manage` for Admin/HR). Integrated into both the Dashboard mini-calendar (`dashboard/src/pages/dashboard/Dashboard.tsx`) and `/calendar` (`dashboard/src/pages/calendar/Calendar.tsx`) alongside approved employee leaves and optional CRM meetings/tasks.
 - **Soft Deletes**: Core CRM/finance/HR-document entities (`Company`, `Contact`, `Customer`, `Lead`, `Deal`, `Document`, `Proposal`, `FinancialTransaction`, `Invoice`, `OfferLetter`, `SalarySlip`) use `deletedAt DateTime?` and queries filter `deletedAt: null`. `User` also keeps a `deletedAt DateTime?` column for legacy filtering, while `deleteUser()` (`backend/src/modules/users/user.service.ts`) performs a hard delete (cascading HR tables and reassigning required CRM foreign keys to the deleting admin).
 - **Audit Logging**: `logAudit(...)` in `backend/src/modules/audit/audit.service.ts` appends `AuditLog` rows using actor/IP from `request-context.ts`.
 
@@ -84,7 +85,7 @@ Frontend page folders under `dashboard/src/pages/`:
 - **Authentication**: `POST /api/v1/auth/login` verifies `bcryptjs` hash and issues a 7-hour JWT (`{ sub: String(user.id) }`) signed with `JWT_SECRET`. `authenticateToken` (`backend/src/modules/auth/auth.middleware.ts`) verifies the `Bearer` token, loads live user/role/permissions via `getUserProfile(userId)`, attaches `req.user`, and sets `actorId` in request context.
 - **Authorization (RBAC)**: Roles (`ADMIN`, `SALES_MANAGER`, `SALES_EMPLOYEE`, `REPORT_VIEWER`) map to `Permission` codes via `RolePermission`.
   - Backend uses `requirePermission(code)` / `requireAnyPermission(...codes)` in `backend/src/modules/permission/permission.middleware.ts`.
-  - Several newer modules (`attendance`, `documents`, `employee-documents`, `expenses`, `invoices`, `leaves`, `proposals`, `offer-letters`, `salary-slips`) also run idempotent `ensure*Permissions()` helpers on router load. For HRMS modules (`attendance`, `leaves`, `employee-documents`, `salary-slips`) using `syncModulePermissions()` (`backend/src/modules/permission/permission.service.ts`), `ADMIN` is always kept in sync while non-`ADMIN` default grants run only when a permission code is newly created so UI permission edits/revocations persist across restarts.
+  - Several newer modules (`attendance`, `calendar`, `documents`, `employee-documents`, `expenses`, `invoices`, `leaves`, `proposals`, `offer-letters`, `salary-slips`) also run idempotent `ensure*Permissions()` helpers on router load. For HRMS/workspace modules (`attendance`, `calendar`, `leaves`, `employee-documents`, `salary-slips`) using `syncModulePermissions()` (`backend/src/modules/permission/permission.service.ts`), `ADMIN` is always kept in sync while non-`ADMIN` default grants run only when a permission code is newly created so UI permission edits/revocations persist across restarts.
   - Frontend uses `hasPermission(permission, adminOnly)` in `ProtectedRoute.tsx` (`ADMIN` bypasses non-admin checks on frontend; backend enforces DB-backed permissions).
 
 ## 7. Critical Implementation Patterns & Invariants

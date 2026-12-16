@@ -84,6 +84,8 @@ const permissions = [
   ['employee_documents.verify', 'Verify or reject employee documents'],
   ['employee_documents.delete', 'Delete employee documents'],
   ['employee_documents.manage', 'Manage and view documents for all employees'],
+  ['calendar.view', 'View company calendar, holidays, and events'],
+  ['calendar.manage', 'Create, edit, and delete company holidays and calendar events'],
 ]
 
 export async function seedPermissions() {
@@ -160,6 +162,7 @@ export async function seedPermissions() {
             'attendance.delete',
             'attendance.manage',
             'salary_slips.view_own',
+            'calendar.view',
           ],
         },
       },
@@ -200,6 +203,7 @@ export async function seedPermissions() {
             'employee_documents.view',
             'employee_documents.create',
             'salary_slips.view_own',
+            'calendar.view',
           ],
         },
       },

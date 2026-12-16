@@ -115,19 +115,17 @@ export type SignInResult =
 
 /**
  * Turn an API failure into a message worth showing a user.
- *
- * The backend currently reports failed credentials as HTTP 500 with the generic
- * "Internal server error" (its `AuthError` extends `Error`, not `AppError`, so
- * the error middleware mislabels it). Mapping 401/403/500 to the same neutral
- * wording keeps the form useful without leaking whether an email exists.
  */
 function describeAuthFailure(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 0) {
-      // the error confirms that backend is unreachable either backend is down or the user is offline 
+      // the error confirms that backend is unreachable either backend is down or the user is offline
       return "Cannot reach the server. Check that the backend is running.";
     }
-    if (error.status === 401 || error.status === 403 || error.status >= 500) {
+    if (error.status === 403) {
+      return error.message || "Employee account disabled.";
+    }
+    if (error.status === 401 || error.status >= 500) {
       return "Incorrect email or password. Please try again.";
     }
     // 400 and anything else: the server's own wording is more specific.
@@ -195,7 +193,7 @@ export async function refreshSession(): Promise<AuthSession | null> {
     writeSession(next);
     return next;
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) {
+    if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
       writeSession(null);
       return null;
     }

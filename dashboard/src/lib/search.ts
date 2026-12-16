@@ -59,7 +59,7 @@ export const SYSTEM_PAGES: SystemPageItem[] = [
   { name: "Daily Calls", path: "/daily-calls", icon: PhoneCall, tags: ["daily calls", "calls", "phone", "telephony", "webphone", "outreach", "dialer", "call logs"], permission: ["tasks.view", "leads.view"] },
   { name: "Tasks", path: "/tasks", icon: CheckSquare, tags: ["tasks", "todos", "action items", "to-do list", "assignments", "deadlines", "pending"], permission: "tasks.view" },
   { name: "Meetings", path: "/meetings", icon: CalendarDays, tags: ["meetings", "demos", "calls", "calendar", "appointments", "conferences", "schedule"], permission: "meetings.view" },
-  { name: "Calendar", path: "/calendar", icon: Calendar, tags: ["calendar", "schedule", "events", "agenda", "month view", "week view", "timetable", "planner"], permission: ["tasks.view", "meetings.view"] },
+  { name: "Calendar", path: "/calendar", icon: Calendar, tags: ["calendar", "holidays", "public holidays", "company events", "schedule", "events", "agenda", "month view", "timetable", "planner"], permission: ["calendar.view", "tasks.view", "meetings.view"] },
   { name: "Products & Services", path: "/products-services", icon: Package, tags: ["products", "services", "catalog", "pricing", "inventory", "packages", "offerings", "rate card", "sku"], permission: "products_services.view" },
   { name: "Sales Targets", path: "/targets", icon: Target, tags: ["targets", "goals", "quotas", "sales targets", "revenue quota", "attainment", "performance", "forecast"], permission: "targets.view" },
   { name: "Reports", path: "/reports", icon: BarChart3, tags: ["reports", "analytics", "charts", "performance", "metrics", "sales reports", "conversion", "trends"], permission: "reports.view" },

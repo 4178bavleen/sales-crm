@@ -21,6 +21,7 @@ import {
   Shield,
   History,
   Eye,
+  CalendarHeart,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -37,6 +38,12 @@ import {
 import { fetchReportOverview, fetchRepPerformanceReport } from "../../lib/reports";
 import { fetchLeads, createLead } from "../../lib/leads";
 import { fetchMeetings } from "../../lib/meetings";
+import {
+  CALENDAR_EVENT_TYPE_CONFIG,
+  expandEventDates,
+  fetchCalendarOverview,
+  formatCalendarDateLabel,
+} from "../../lib/calendar";
 import {
   fetchAuditLogs,
   getActionBadgeClass,
@@ -55,6 +62,7 @@ import type {
 import type { Lead } from "../../types/lead";
 import type { MeetingItem } from "../../types/meeting";
 import type { Task } from "../../types/task";
+import type { CalendarHolidayEvent, CalendarMyLeave } from "../../types/calendar";
 import CreateLeadModal from "../../components/ui/Createlead";
 import AuditLogDetailDialog from "../../components/ui/AuditLogDetailDialog";
 import StatCard from "../../components/ui/StatCard";
@@ -95,6 +103,9 @@ export default function Dashboard() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [meetings, setMeetings] = useState<MeetingItem[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [holidays, setHolidays] = useState<CalendarHolidayEvent[]>([]);
+  const [upcomingHolidays, setUpcomingHolidays] = useState<CalendarHolidayEvent[]>([]);
+  const [myLeaves, setMyLeaves] = useState<CalendarMyLeave[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [customerAccounts, setCustomerAccounts] = useState<
     Array<{
@@ -109,10 +120,13 @@ export default function Dashboard() {
 
   // Calendar states
   const [currentCalendarMonth, setCurrentCalendarMonth] = useState<Date>(new Date());
-  const [selectedDate, setSelectedDate] = useState<string>(
-    new Date().toISOString().split("T")[0]
-  );
-  const [agendaTab, setAgendaTab] = useState<"ALL" | "MEETINGS" | "TASKS">("ALL");
+  const [selectedDate, setSelectedDate] = useState<string>(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
+      now.getDate()
+    ).padStart(2, "0")}`;
+  });
+  const [agendaTab, setAgendaTab] = useState<"ALL" | "HOLIDAYS" | "MEETINGS" | "TASKS">("ALL");
 
   // Create lead modal
   const [isCreateLeadOpen, setIsCreateLeadOpen] = useState(false);
@@ -127,7 +141,7 @@ export default function Dashboard() {
     const isAdmin = session?.user?.role?.toUpperCase() === "ADMIN";
 
     try {
-      const [overviewRes, repsRes, leadsRes, meetingsRes, tasksRes, dealOptionsRes, auditLogsRes] =
+      const [overviewRes, repsRes, leadsRes, meetingsRes, tasksRes, dealOptionsRes, auditLogsRes, calendarRes] =
         await Promise.allSettled([
           fetchReportOverview({ period }),
           fetchRepPerformanceReport({ period }),
@@ -148,6 +162,10 @@ export default function Dashboard() {
             token,
           }),
           isAdmin ? fetchAuditLogs({ limit: 8 }) : Promise.resolve({ items: [] } as any),
+          fetchCalendarOverview({
+            year: new Date().getFullYear(),
+            month: new Date().getMonth() + 1,
+          }),
         ]);
 
       if (overviewRes.status === "fulfilled") {
@@ -167,6 +185,11 @@ export default function Dashboard() {
       }
       if (auditLogsRes.status === "fulfilled") {
         setAuditLogs(auditLogsRes.value.items || []);
+      }
+      if (calendarRes.status === "fulfilled") {
+        setHolidays(calendarRes.value.events || []);
+        setUpcomingHolidays(calendarRes.value.upcomingHolidays || []);
+        setMyLeaves(calendarRes.value.myApprovedLeaves || []);
       }
       if (dealOptionsRes.status === "fulfilled" && dealOptionsRes.value.customers) {
         const rawCusts = dealOptionsRes.value.customers;
@@ -197,6 +220,19 @@ export default function Dashboard() {
   useEffect(() => {
     loadDashboardData();
   }, [loadDashboardData]);
+
+  const calendarYear = currentCalendarMonth.getFullYear();
+  useEffect(() => {
+    fetchCalendarOverview({ year: calendarYear })
+      .then((res) => {
+        setHolidays(res.events || []);
+        setUpcomingHolidays(res.upcomingHolidays || []);
+        setMyLeaves(res.myApprovedLeaves || []);
+      })
+      .catch(() => {
+        // ignore background calendar refresh errors
+      });
+  }, [calendarYear]);
 
   // Derived KPI Stats (with fallbacks if fresh database)
   const stats = useMemo(() => {
@@ -271,6 +307,22 @@ export default function Dashboard() {
   }, [overview, stats]);
 
   // Calendar calculations
+  const holidayDatesSet = useMemo(() => {
+    const set = new Set<string>();
+    holidays.forEach((h) => {
+      expandEventDates(h.date, h.endDate).forEach((d) => set.add(d));
+    });
+    return set;
+  }, [holidays]);
+
+  const leaveDatesSet = useMemo(() => {
+    const set = new Set<string>();
+    myLeaves.forEach((lv) => {
+      expandEventDates(lv.startDate, lv.endDate).forEach((d) => set.add(d));
+    });
+    return set;
+  }, [myLeaves]);
+
   const calendarDays = useMemo(() => {
     const year = currentCalendarMonth.getFullYear();
     const month = currentCalendarMonth.getMonth();
@@ -281,29 +333,38 @@ export default function Dashboard() {
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const daysInPrevMonth = new Date(year, month, 0).getDate();
 
+    const toLocalKey = (dObj: Date) =>
+      `${dObj.getFullYear()}-${String(dObj.getMonth() + 1).padStart(2, "0")}-${String(
+        dObj.getDate()
+      ).padStart(2, "0")}`;
+
     const days: Array<{
       date: string;
       dayNum: number;
       isCurrentMonth: boolean;
       isToday: boolean;
       isSelected: boolean;
+      hasHoliday: boolean;
+      hasLeave: boolean;
       hasMeeting: boolean;
       hasTask: boolean;
     }> = [];
 
-    const todayStr = new Date().toISOString().split("T")[0];
+    const todayStr = toLocalKey(new Date());
 
     // Previous month padding
     for (let i = adjustedFirstDay - 1; i >= 0; i--) {
       const d = daysInPrevMonth - i;
       const prevDate = new Date(year, month - 1, d);
-      const dateKey = prevDate.toISOString().split("T")[0];
+      const dateKey = toLocalKey(prevDate);
       days.push({
         date: dateKey,
         dayNum: d,
         isCurrentMonth: false,
         isToday: dateKey === todayStr,
         isSelected: dateKey === selectedDate,
+        hasHoliday: holidayDatesSet.has(dateKey),
+        hasLeave: leaveDatesSet.has(dateKey),
         hasMeeting: meetings.some((m) => formatDateKey(m.startsAt) === dateKey),
         hasTask: tasks.some((t) => formatDateKey(t.dueAt) === dateKey),
       });
@@ -312,13 +373,15 @@ export default function Dashboard() {
     // Current month days
     for (let d = 1; d <= daysInMonth; d++) {
       const currentDate = new Date(year, month, d);
-      const dateKey = currentDate.toISOString().split("T")[0];
+      const dateKey = toLocalKey(currentDate);
       days.push({
         date: dateKey,
         dayNum: d,
         isCurrentMonth: true,
         isToday: dateKey === todayStr,
         isSelected: dateKey === selectedDate,
+        hasHoliday: holidayDatesSet.has(dateKey),
+        hasLeave: leaveDatesSet.has(dateKey),
         hasMeeting: meetings.some((m) => formatDateKey(m.startsAt) === dateKey),
         hasTask: tasks.some((t) => formatDateKey(t.dueAt) === dateKey),
       });
@@ -328,23 +391,53 @@ export default function Dashboard() {
     const remaining = 35 - days.length >= 0 ? 35 - days.length : 42 - days.length;
     for (let d = 1; d <= remaining; d++) {
       const nextDate = new Date(year, month + 1, d);
-      const dateKey = nextDate.toISOString().split("T")[0];
+      const dateKey = toLocalKey(nextDate);
       days.push({
         date: dateKey,
         dayNum: d,
         isCurrentMonth: false,
         isToday: dateKey === todayStr,
         isSelected: dateKey === selectedDate,
+        hasHoliday: holidayDatesSet.has(dateKey),
+        hasLeave: leaveDatesSet.has(dateKey),
         hasMeeting: meetings.some((m) => formatDateKey(m.startsAt) === dateKey),
         hasTask: tasks.some((t) => formatDateKey(t.dueAt) === dateKey),
       });
     }
 
     return days;
-  }, [currentCalendarMonth, selectedDate, meetings, tasks]);
+  }, [currentCalendarMonth, selectedDate, meetings, tasks, holidayDatesSet, leaveDatesSet]);
 
   // Scheduled agenda items for selected date
   const agendaItems = useMemo(() => {
+    const dayHolidays = holidays
+      .filter((h) => expandEventDates(h.date, h.endDate).includes(selectedDate))
+      .map((h) => ({
+        id: `hol-${h.id}`,
+        type: "HOLIDAY" as const,
+        time: h.type === "COMPANY_EVENT" ? "Event" : "Holiday",
+        title: h.title,
+        subtitle:
+          h.description ||
+          `${CALENDAR_EVENT_TYPE_CONFIG[h.type].label}${
+            h.type !== "COMPANY_EVENT" ? (h.isPaidHoliday ? " • Paid" : " • Unpaid") : ""
+          }`,
+        status: h.type,
+        raw: h,
+      }));
+
+    const dayLeaves = myLeaves
+      .filter((lv) => expandEventDates(lv.startDate, lv.endDate).includes(selectedDate))
+      .map((lv) => ({
+        id: `lv-${lv.id}`,
+        type: "LEAVE" as const,
+        time: "Leave",
+        title: `${lv.policyName} (Approved)`,
+        subtitle: lv.reason || `${lv.totalDays} day(s)${lv.isLwp ? " • LWP" : ""}`,
+        status: "APPROVED",
+        raw: lv,
+      }));
+
     const dayMeetings = meetings
       .filter((m) => formatDateKey(m.startsAt) === selectedDate)
       .map((m) => ({
@@ -382,10 +475,11 @@ export default function Dashboard() {
         raw: t,
       }));
 
+    if (agendaTab === "HOLIDAYS") return [...dayHolidays, ...dayLeaves];
     if (agendaTab === "MEETINGS") return dayMeetings;
     if (agendaTab === "TASKS") return dayTasks;
-    return [...dayMeetings, ...dayTasks];
-  }, [meetings, tasks, selectedDate, agendaTab]);
+    return [...dayHolidays, ...dayLeaves, ...dayMeetings, ...dayTasks];
+  }, [holidays, myLeaves, meetings, tasks, selectedDate, agendaTab]);
 
   // Chart data
   const chartTrends = useMemo(() => {
@@ -958,7 +1052,13 @@ export default function Dashboard() {
                 </h3>
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
+                <Link
+                  to="/calendar"
+                  className="mr-1 text-[11px] font-semibold text-[#1d61e7] hover:underline"
+                >
+                  Full Calendar
+                </Link>
                 <button
                   type="button"
                   onClick={() => {
@@ -1005,6 +1105,10 @@ export default function Dashboard() {
                         ? "bg-[#1d61e7] text-white shadow-xs"
                         : cDay.isToday
                         ? "bg-blue-50 text-[#1d61e7] font-bold ring-1 ring-[#1d61e7]/30"
+                        : cDay.hasHoliday && cDay.isCurrentMonth
+                        ? "bg-emerald-50 text-emerald-800 font-bold ring-1 ring-emerald-200/80 hover:bg-emerald-100/70"
+                        : cDay.hasLeave && cDay.isCurrentMonth
+                        ? "bg-sky-50 text-sky-800 font-semibold hover:bg-sky-100/70"
                         : cDay.isCurrentMonth
                         ? "text-slate-700 hover:bg-slate-100"
                         : "text-slate-300 hover:bg-slate-50"
@@ -1012,8 +1116,22 @@ export default function Dashboard() {
                   >
                     <span>{cDay.dayNum}</span>
 
-                    {/* Indicator dots for meetings & tasks */}
+                    {/* Indicator dots for holidays, leaves, meetings & tasks */}
                     <div className="absolute bottom-1 flex items-center gap-0.5">
+                      {cDay.hasHoliday && (
+                        <span
+                          className={`h-1 w-1 rounded-full ${
+                            cDay.isSelected ? "bg-white" : "bg-rose-500"
+                          }`}
+                        />
+                      )}
+                      {cDay.hasLeave && (
+                        <span
+                          className={`h-1 w-1 rounded-full ${
+                            cDay.isSelected ? "bg-white" : "bg-sky-500"
+                          }`}
+                        />
+                      )}
                       {cDay.hasMeeting && (
                         <span
                           className={`h-1 w-1 rounded-full ${
@@ -1043,18 +1161,18 @@ export default function Dashboard() {
                   </span>
                 </div>
                 <div className="flex gap-1">
-                  {(["ALL", "MEETINGS", "TASKS"] as const).map((tab) => (
+                  {(["ALL", "HOLIDAYS", "MEETINGS", "TASKS"] as const).map((tab) => (
                     <button
                       key={tab}
                       type="button"
                       onClick={() => setAgendaTab(tab)}
-                      className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition-all cursor-pointer ${
+                      className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold transition-all cursor-pointer ${
                         agendaTab === tab
                           ? "bg-slate-900 text-white"
                           : "text-slate-500 hover:bg-slate-100"
                       }`}
                     >
-                      {tab}
+                      {tab === "HOLIDAYS" ? "HOLIDAY" : tab}
                     </button>
                   ))}
                 </div>
@@ -1087,8 +1205,12 @@ export default function Dashboard() {
                     <div
                       key={item.id}
                       className={`flex items-start gap-2.5 rounded-lg border p-2.5 text-xs transition-colors ${
-                        item.type === "MEETING"
-                          ? "border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50"
+                        item.type === "HOLIDAY"
+                          ? "border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50"
+                          : item.type === "LEAVE"
+                          ? "border-sky-200 bg-sky-50/50 hover:bg-sky-50"
+                          : item.type === "MEETING"
+                          ? "border-blue-200 bg-blue-50/40 hover:bg-blue-50"
                           : "border-amber-200 bg-amber-50/40 hover:bg-amber-50"
                       }`}
                     >
@@ -1098,8 +1220,12 @@ export default function Dashboard() {
                         </span>
                         <span
                           className={`mt-0.5 inline-block rounded-xs px-1 py-0.2 text-[9px] font-bold uppercase ${
-                            item.type === "MEETING"
+                            item.type === "HOLIDAY"
                               ? "bg-emerald-200 text-emerald-800"
+                              : item.type === "LEAVE"
+                              ? "bg-sky-200 text-sky-800"
+                              : item.type === "MEETING"
+                              ? "bg-blue-200 text-blue-800"
                               : "bg-amber-200 text-amber-800"
                           }`}
                         >
@@ -1113,7 +1239,15 @@ export default function Dashboard() {
                       </div>
 
                       <Link
-                        to={item.type === "MEETING" ? "/meetings" : "/tasks"}
+                        to={
+                          item.type === "HOLIDAY"
+                            ? "/calendar"
+                            : item.type === "LEAVE"
+                            ? "/leaves"
+                            : item.type === "MEETING"
+                            ? "/meetings"
+                            : "/tasks"
+                        }
                         className="shrink-0 rounded p-1 text-slate-400 hover:text-slate-700"
                         title="View details"
                       >
@@ -1123,6 +1257,44 @@ export default function Dashboard() {
                   ))}
                 </div>
               )}
+
+              {/* Upcoming Holidays Quick Strip */}
+              <div className="mt-3.5 border-t border-slate-100 pt-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold tracking-wider text-emerald-700 uppercase">
+                    <CalendarHeart className="h-3.5 w-3.5" />
+                    Upcoming Holidays
+                  </span>
+                  <Link
+                    to="/calendar"
+                    className="text-[11px] font-semibold text-[#1d61e7] hover:underline"
+                  >
+                    Manage / View All
+                  </Link>
+                </div>
+                {upcomingHolidays.length === 0 ? (
+                  <p className="text-[11px] text-slate-400">
+                    No upcoming holidays scheduled.{" "}
+                    <Link to="/calendar" className="text-[#1d61e7] hover:underline font-semibold">
+                      Open Calendar
+                    </Link>
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {upcomingHolidays.slice(0, 3).map((h) => (
+                      <div
+                        key={`dash-hol-${h.id}`}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px]"
+                      >
+                        <span className="font-semibold text-slate-800 truncate">{h.title}</span>
+                        <span className="shrink-0 font-mono text-[10px] font-bold text-emerald-700">
+                          {formatCalendarDateLabel(h.date)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 

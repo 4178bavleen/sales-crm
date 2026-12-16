@@ -1,6 +1,7 @@
 
 import type { Request, Response, NextFunction } from 'express'
 import * as authService from './auth.service.js'
+import { AuthError } from './auth.service.js'
 import { loginSchema } from './auth.validation.js'
 import { logAudit } from '../audit/audit.service.js'
 import type { AuthenticatedRequest } from './auth.middleware.js'
@@ -36,6 +37,10 @@ export async function login(
     })
   } catch (error) {
     if (req.body?.email) {
+      const reason =
+        error instanceof AuthError && error.statusCode === 403
+          ? 'Employee account disabled'
+          : 'Invalid credentials or inactive account'
       void logAudit({
         actorId: null,
         action: 'LOGIN_FAILED',
@@ -44,7 +49,7 @@ export async function login(
         ipAddress,
         after: {
           attemptedEmail: String(req.body.email),
-          reason: 'Invalid credentials or inactive account',
+          reason,
         },
       })
     }

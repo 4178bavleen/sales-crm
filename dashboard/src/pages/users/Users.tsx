@@ -48,7 +48,7 @@ const userColumnOptions: TableSettingsColumn[] = [
   { key: "role", label: "System Role" },
   { key: "phone", label: "Phone" },
   { key: "status", label: "Status" },
-  { key: "joinedDate", label: "Joined Date" },
+  { key: "joinedDate", label: "Joining Date" },
   { key: "actions", label: "Actions" },
 ];
 import UserFormDialog from "../../components/ui/UserFormDialog";
@@ -871,7 +871,7 @@ export default function UsersPage() {
                     <th className="px-4 py-3">Status</th>
                   )}
                   {!hiddenColumns.includes("joinedDate") && (
-                    <th className="px-4 py-3">Joined Date</th>
+                    <th className="px-4 py-3">Joining Date</th>
                   )}
                   {!hiddenColumns.includes("actions") && (
                     <th className="px-4 py-3 text-right">Actions</th>

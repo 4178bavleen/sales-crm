@@ -302,6 +302,15 @@ export const ENDPOINTS = {
     delete: (id: number) => `/employee-documents/${id}`,
   },
 
+  calendar: {
+    list: "/calendar",
+    overview: "/calendar/overview",
+    create: "/calendar",
+    seedDefaults: "/calendar/seed-defaults",
+    update: (id: number) => `/calendar/${id}`,
+    delete: (id: number) => `/calendar/${id}`,
+  },
+
 } as const;
 
 /** Join the base URL with a path into an absolute request URL. */

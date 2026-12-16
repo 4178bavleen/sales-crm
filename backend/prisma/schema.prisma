@@ -202,6 +202,13 @@ enum PayrollStatus {
   CANCELLED
 }
 
+enum CalendarEventType {
+  PUBLIC_HOLIDAY
+  COMPANY_HOLIDAY
+  OPTIONAL_HOLIDAY
+  COMPANY_EVENT
+}
+
 // ---------------------------------------------------------------------
 // 1. USERS & ACCESS
 // ---------------------------------------------------------------------
@@ -318,6 +325,8 @@ model User {
   createdSalarySlips       SalarySlip[]               @relation("SalarySlipCreatedBy")
   updatedSalarySlips       SalarySlip[]               @relation("SalarySlipUpdatedBy")
   salarySlipStatusChanges  SalarySlipStatusHistory[]  @relation("SalarySlipStatusChangedBy")
+  createdCalendarEvents    CalendarEvent[]            @relation("CalendarEventCreatedBy")
+  updatedCalendarEvents    CalendarEvent[]            @relation("CalendarEventUpdatedBy")
 
   @@index([roleId])
   @@index([teamId])
@@ -868,6 +877,29 @@ model SalarySlipStatusHistory {
 
   @@index([salarySlipId, changedAt])
   @@map("salary_slip_status_history")
+}
+
+model CalendarEvent {
+  id            Int               @id @default(autoincrement())
+  title         String            @db.VarChar(200)
+  date          DateTime          @db.Date
+  endDate       DateTime?         @db.Date
+  type          CalendarEventType @default(PUBLIC_HOLIDAY)
+  isPaidHoliday Boolean           @default(true)
+  isOptional    Boolean           @default(false)
+  description   String?           @db.Text
+  color         String?           @db.VarChar(30)
+  createdById   Int?
+  updatedById   Int?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  createdBy User? @relation("CalendarEventCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User? @relation("CalendarEventUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([date])
+  @@index([type])
+  @@map("calendar_events")
 }
 
 // ---------------------------------------------------------------------

@@ -1,6 +1,7 @@
 import { prisma } from '../../config/database.js'
 import type { ActivityType } from '../../generated/prisma/client.js'
 import { logAudit } from '../audit/audit.service.js'
+import { createInAppNotification } from '../notifications/notification.service.js'
 
 type ActivityInput = Record<string, unknown>
 
@@ -116,6 +117,39 @@ export async function createActivity(data: ActivityInput, actorId: number) {
     },
   })
 
+  if (activity.taskId) {
+    try {
+      const task = await prisma.task.findUnique({
+        where: { id: activity.taskId },
+        select: { id: true, title: true, assignedToId: true, createdById: true },
+      })
+      const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } })
+      if (task) {
+        const recipients = new Set<number>([task.assignedToId, task.createdById])
+        recipients.delete(actorId)
+        const actorName = actor?.name || 'Someone'
+        const notePreview = (activity.notes || '').trim()
+        const body = notePreview
+          ? `${actorName} posted an update on "${task.title}": ${notePreview.slice(0, 120)}${notePreview.length > 120 ? '...' : ''}`
+          : `${actorName} posted an update on "${task.title}".`
+        await Promise.all(
+          [...recipients].map((userId) =>
+            createInAppNotification({
+              userId,
+              type: 'TASK_UPDATED',
+              title: 'Task update posted',
+              body,
+              entityType: 'task',
+              entityId: task.id,
+            }),
+          ),
+        )
+      }
+    } catch (error) {
+      console.error('Failed to create task update notification:', error)
+    }
+  }
+
   return activity
 }
 
@@ -128,6 +162,7 @@ export async function listActivities(query: {
   performedById?: number
   dateFrom?: Date
   dateTo?: Date
+  visibleToUserId?: number
 }) {
   const occurredAt =
     query.dateFrom || query.dateTo
@@ -142,6 +177,15 @@ export async function listActivities(query: {
     ...(query.taskId ? { taskId: query.taskId } : {}),
     ...(query.performedById ? { performedById: query.performedById } : {}),
     ...(occurredAt ? { occurredAt } : {}),
+    ...(query.visibleToUserId
+      ? {
+          OR: [
+            { performedById: query.visibleToUserId },
+            { task: { assignedToId: query.visibleToUserId } },
+            { task: { createdById: query.visibleToUserId } },
+          ],
+        }
+      : {}),
   }
   const [items, total] = await prisma.$transaction([
     prisma.activity.findMany({

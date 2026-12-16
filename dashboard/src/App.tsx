@@ -1,8 +1,9 @@
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import Sidebar from "./components/layout/Sidebar";
 import Topbar from "./components/layout/Topbar";
 import RequireAuth from "./components/auth/RequireAuth";
 import { NotificationProvider } from "./context/NotificationContext";
+import { getSession } from "./lib/auth";
 import Dashboard from "./pages/dashboard/Dashboard";
 import Leads from "./pages/leads/Leads";
 import Contacts from "./pages/contacts/Contacts";
@@ -44,6 +45,12 @@ import NotFound from "./pages/NotFound";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
 import "./App.css";
 
+function HomeRedirect() {
+  const session = getSession();
+  const isAdmin = session?.user?.role?.toUpperCase() === "ADMIN";
+  return <Navigate to={isAdmin ? "/dashboard" : "/calendar"} replace />;
+}
+
 /** The signed-in workspace: sidebar + topbar wrapped around the routed page. */
 function AppShell() {
   return (
@@ -55,7 +62,8 @@ function AppShell() {
 
         <main className="flex-1 p-4 md:p-6 lg:p-7 print:p-0">
           <Routes>
-            <Route path="/" element={<Dashboard />} />
+            <Route path="/" element={<HomeRedirect />} />
+            <Route path="/dashboard" element={<ProtectedRoute adminOnly><Dashboard /></ProtectedRoute>} />
             <Route path="/leads" element={<ProtectedRoute permission="leads.view"><Leads /></ProtectedRoute>} />
             <Route path="/contacts" element={<ProtectedRoute permission="contacts.view"><Contacts /></ProtectedRoute>} />
             <Route path="/customers" element={<ProtectedRoute permission={["deals.view", "contacts.view", "leads.view"]}><Customers /></ProtectedRoute>} />
@@ -75,7 +83,7 @@ function AppShell() {
             <Route path="/meetings" element={<ProtectedRoute permission="meetings.view"><Meetings /></ProtectedRoute>} />
             <Route path="/targets" element={<ProtectedRoute permission="targets.view"><Targets /></ProtectedRoute>} />
             <Route path="/reports" element={<ProtectedRoute permission="reports.view"><Reports /></ProtectedRoute>} />
-            <Route path="/calendar" element={<ProtectedRoute permission={["tasks.view", "meetings.view"]}><Calendar /></ProtectedRoute>} />
+            <Route path="/calendar" element={<ProtectedRoute permission={["calendar.view", "tasks.view", "meetings.view"]}><Calendar /></ProtectedRoute>} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/notifications" element={<Notifications />} />
             <Route path="/audit-logs" element={<ProtectedRoute adminOnly><AuditLogs /></ProtectedRoute>} />

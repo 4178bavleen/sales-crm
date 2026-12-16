@@ -61,6 +61,7 @@ const CATEGORY_ICONS: Record<string, typeof Shield> = {
   deals: FolderGit2,
   tasks: CheckSquare,
   meetings: CalendarDays,
+  calendar: CalendarDays,
   attendance: CalendarCheck2,
   targets: Target,
   reports: BarChart3,
@@ -114,6 +115,8 @@ function formatCategoryTitle(category: string): string {
       return "Tasks";
     case "meetings":
       return "Meetings";
+    case "calendar":
+      return "Calendar & Holidays";
     case "activities":
       return "Activities";
     case "attendance":
@@ -167,6 +170,8 @@ function formatCategoryDesc(category: string): string {
       return "Team action items, reminders, and follow-up activities";
     case "meetings":
       return "Client consultations, appointments, and calendar events";
+    case "calendar":
+      return "Company holidays, calendar events, and employee holiday visibility";
     case "activities":
       return "Call logs, notes, and interaction timeline entries";
     case "attendance":

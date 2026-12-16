@@ -1,14 +1,28 @@
-import { X, CheckSquare } from "lucide-react";
+import { useEffect, useState } from "react";
+import { X, CheckSquare, Send, MessageSquare } from "lucide-react";
 import type { TaskDetailDialogProps } from "../../types/taskUi";
 import {
   dueLabel,
   dueStyles,
+  formatTaskDateTime,
   priorityLabels,
   priorityStyles,
   taskDetailFields,
   taskStatusLabels,
   taskStatusStyles,
 } from "../../pages/tasks/taskColumns";
+import { request, ApiError } from "../../lib/api";
+import { ENDPOINTS } from "../../lib/endpoints";
+import { getSession } from "../../lib/auth";
+
+type TaskActivity = {
+  id: number;
+  type: string;
+  notes: string | null;
+  outcome: string | null;
+  occurredAt: string;
+  performedBy?: { id: number; name: string } | null;
+};
 
 /**
  * Centered modal showing a single task's details.
@@ -26,6 +40,62 @@ export default function TaskDetailDialog({
   const visibleFields = taskDetailFields.filter(
     field => !field.onlyFor || field.onlyFor.includes(task.status),
   );
+  const [activities, setActivities] = useState<TaskActivity[]>([]);
+  const [loadingUpdates, setLoadingUpdates] = useState(false);
+  const [updateNote, setUpdateNote] = useState("");
+  const [savingUpdate, setSavingUpdate] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const session = getSession();
+  const role = (session?.user?.role ?? "").toUpperCase();
+  const userId = Number(session?.user?.id);
+  const canPostUpdate =
+    role === "ADMIN" ||
+    role === "SALES_MANAGER" ||
+    task.assignedToId === userId ||
+    task.createdById === userId;
+
+  const loadUpdates = async () => {
+    const token = session?.token;
+    if (!token) return;
+    setLoadingUpdates(true);
+    try {
+      const res = await request<{ items: TaskActivity[] }>(
+        `${ENDPOINTS.activities.list}?taskId=${task.id}&limit=50`,
+        { token },
+      );
+      setActivities(res?.items ?? []);
+    } catch {
+      // keep dialog usable if updates fail to load
+    } finally {
+      setLoadingUpdates(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadUpdates();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task.id]);
+
+  const submitUpdate = async () => {
+    const token = session?.token;
+    const notes = updateNote.trim();
+    if (!token || !notes || savingUpdate) return;
+    setSavingUpdate(true);
+    setUpdateError(null);
+    try {
+      await request(ENDPOINTS.activities.create, {
+        method: "POST",
+        token,
+        body: { type: "OTHER", taskId: task.id, notes, outcome: "TASK_UPDATE" },
+      });
+      setUpdateNote("");
+      await loadUpdates();
+    } catch (err) {
+      setUpdateError(err instanceof ApiError ? err.message : "Failed to post update");
+    } finally {
+      setSavingUpdate(false);
+    }
+  };
 
   return (
     <div
@@ -114,6 +184,51 @@ export default function TaskDetailDialog({
               </div>
             </div>
           ))}
+
+          <h3 className="mb-3 mt-6 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+            <MessageSquare size={14} /> Updates
+          </h3>
+          {canPostUpdate && (
+            <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <label className="mb-1 block text-[11px] font-medium text-slate-600">Post an update</label>
+              <textarea
+                value={updateNote}
+                onChange={(e) => setUpdateNote(e.target.value)}
+                rows={3}
+                placeholder="Share progress or an update on this task..."
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500"
+              />
+              {updateError && <p className="mt-1 text-xs text-rose-600">{updateError}</p>}
+              <div className="mt-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => void submitUpdate()}
+                  disabled={savingUpdate || !updateNote.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#1d61e7] px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  <Send size={13} />
+                  {savingUpdate ? "Posting..." : "Post update"}
+                </button>
+              </div>
+            </div>
+          )}
+          <div className="space-y-3">
+            {loadingUpdates ? (
+              <p className="text-xs text-slate-500">Loading updates...</p>
+            ) : activities.length === 0 ? (
+              <p className="text-xs text-slate-500">No updates yet.</p>
+            ) : (
+              activities.map((a) => (
+                <div key={a.id} className="rounded-lg border border-slate-100 bg-white p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-slate-800">{a.performedBy?.name ?? "User"}</p>
+                    <p className="text-[10px] text-slate-500">{formatTaskDateTime(a.occurredAt)}</p>
+                  </div>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-700">{a.notes || a.outcome || "—"}</p>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       </div>
     </div>
