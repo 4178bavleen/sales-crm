@@ -13,6 +13,7 @@ import type {
   SalarySlipOptionsResponse,
   SalarySlipStats,
   SalarySlipStatus,
+  SalarySlipRequest,
 } from "../types/salarySlip";
 
 export const SALARY_SLIP_STATUS_CONFIG: Record<
@@ -665,4 +666,44 @@ export function extractSalaryDesignationLabels(
     for (const name of roleNames) add(roleLabel(name));
   }
   return labels;
+}
+
+export async function fetchMySalarySlipRequests(): Promise<SalarySlipRequest[]> {
+  return request<SalarySlipRequest[]>(ENDPOINTS.salarySlips.myRequests, { token: getAuthToken() });
+}
+
+export async function createMySalarySlipRequest(payload: { payMonth: number; payYear: number; message?: string }): Promise<SalarySlipRequest> {
+  return request<SalarySlipRequest>(ENDPOINTS.salarySlips.myRequests, {
+    method: "POST",
+    token: getAuthToken(),
+    body: payload,
+  });
+}
+
+export async function cancelMySalarySlipRequest(id: number): Promise<SalarySlipRequest> {
+  return request<SalarySlipRequest>(ENDPOINTS.salarySlips.cancelMyRequest(id), {
+    method: "POST",
+    token: getAuthToken(),
+  });
+}
+
+export async function fetchSalarySlipRequests(filters: { status?: string; employeeId?: number; payMonth?: number; payYear?: number; page?: number; limit?: number } = {}): Promise<{ data: SalarySlipRequest[]; pagination: any }> {
+  const params = new URLSearchParams();
+  if (filters.status && filters.status !== "ALL") params.set("status", filters.status);
+  if (filters.employeeId) params.set("employeeId", String(filters.employeeId));
+  if (filters.payMonth) params.set("payMonth", String(filters.payMonth));
+  if (filters.payYear) params.set("payYear", String(filters.payYear));
+  if (filters.page) params.set("page", String(filters.page));
+  if (filters.limit) params.set("limit", String(filters.limit));
+  const query = params.toString();
+  const endpoint = query ? `${ENDPOINTS.salarySlips.requests}?${query}` : ENDPOINTS.salarySlips.requests;
+  return request<{ data: SalarySlipRequest[]; pagination: any }>(endpoint, { token: getAuthToken() });
+}
+
+export async function reviewSalarySlipRequestApi(id: number, payload: { status: "FULFILLED" | "REJECTED"; reviewNote?: string; fulfilledSlipId?: number | null }): Promise<SalarySlipRequest> {
+  return request<SalarySlipRequest>(ENDPOINTS.salarySlips.reviewRequest(id), {
+    method: "PATCH",
+    token: getAuthToken(),
+    body: payload,
+  });
 }

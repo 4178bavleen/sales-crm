@@ -325,6 +325,8 @@ model User {
   createdSalarySlips       SalarySlip[]               @relation("SalarySlipCreatedBy")
   updatedSalarySlips       SalarySlip[]               @relation("SalarySlipUpdatedBy")
   salarySlipStatusChanges  SalarySlipStatusHistory[]  @relation("SalarySlipStatusChangedBy")
+  salarySlipRequests       SalarySlipRequest[]        @relation("SalarySlipRequestEmployee")
+  reviewedSalarySlipRequests SalarySlipRequest[]      @relation("SalarySlipRequestReviewer")
   createdCalendarEvents    CalendarEvent[]            @relation("CalendarEventCreatedBy")
   updatedCalendarEvents    CalendarEvent[]            @relation("CalendarEventUpdatedBy")
 
@@ -839,12 +841,14 @@ model SalarySlip {
   updatedBy      User?                     @relation("SalarySlipUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
   items          SalarySlipItem[]
   statusHistory  SalarySlipStatusHistory[]
+  fulfillmentRequests SalarySlipRequest[]
 
   @@index([employeeId, payYear, payMonth])
   @@index([payYear, payMonth, status])
   @@index([departmentId])
   @@index([designationId])
-  @@index([deletedAt])
+  @@index([slipNumber])
+  @@index([status])
   @@map("salary_slips")
 }
 
@@ -877,6 +881,37 @@ model SalarySlipStatusHistory {
 
   @@index([salarySlipId, changedAt])
   @@map("salary_slip_status_history")
+}
+
+enum SalarySlipRequestStatus {
+  PENDING
+  FULFILLED
+  REJECTED
+  CANCELLED
+}
+
+model SalarySlipRequest {
+  id            Int                     @id @default(autoincrement())
+  employeeId    Int
+  payMonth      Int
+  payYear       Int
+  message       String?                 @db.Text
+  status        SalarySlipRequestStatus @default(PENDING)
+  reviewedById  Int?
+  reviewedAt    DateTime?
+  reviewNote    String?                 @db.Text
+  fulfilledSlipId Int?
+  createdAt     DateTime                @default(now())
+  updatedAt     DateTime                @updatedAt
+
+  employee      User        @relation("SalarySlipRequestEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
+  reviewedBy    User?       @relation("SalarySlipRequestReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  fulfilledSlip SalarySlip? @relation(fields: [fulfilledSlipId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, payYear, payMonth])
+  @@index([status, createdAt])
+  @@index([fulfilledSlipId])
+  @@map("salary_slip_requests")
 }
 
 model CalendarEvent {

@@ -209,3 +209,40 @@ export interface GenerateMonthlyPayrollResponse {
   createdSlips: SalarySlipData[];
   skippedEmployees: Array<{ id: number; name: string; reason: string }>;
 }
+
+
+export type SalarySlipRequestStatus = "PENDING" | "FULFILLED" | "REJECTED" | "CANCELLED";
+
+export interface SalarySlipRequest {
+  id: number;
+  employeeId: number;
+  payMonth: number;
+  payYear: number;
+  message: string;
+  status: SalarySlipRequestStatus;
+  reviewedById: number | null;
+  reviewedAt: string | null;
+  reviewNote: string;
+  fulfilledSlipId: number | null;
+  createdAt: string;
+  updatedAt: string;
+  employee?: {
+    id: number;
+    name: string;
+    email: string;
+    employeeCode: string | null;
+    departmentName: string | null;
+    designation: string | null;
+  } | null;
+  reviewedBy?: { id: number; name: string; email: string } | null;
+  fulfilledSlip?: {
+    id: number;
+    slipNumber: string;
+    status: SalarySlipStatus;
+    payMonth: number;
+    payYear: number;
+    netPay: number;
+    currency: string;
+    issueDate: string | null;
+  } | null;
+}

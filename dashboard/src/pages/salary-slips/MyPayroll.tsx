@@ -25,6 +25,9 @@ import {
   SALARY_SLIP_STATUS_CONFIG,
   fetchMyPayrollTracker,
   fetchMySalarySlips,
+  fetchMySalarySlipRequests,
+  createMySalarySlipRequest,
+  cancelMySalarySlipRequest,
   formatMonthYear,
   formatSalaryCurrency,
   formatSlipDate,
@@ -32,6 +35,7 @@ import {
 import type {
   MyPayrollTrackerResponse,
   SalarySlipData,
+  SalarySlipRequest,
 } from "../../types/salarySlip";
 
 const NOW = new Date();
@@ -43,8 +47,11 @@ export default function MyPayroll() {
   const [selectedYear, setSelectedYear] = useState<number>(CURRENT_YEAR);
   const [tracker, setTracker] = useState<MyPayrollTrackerResponse | null>(null);
   const [mySlips, setMySlips] = useState<SalarySlipData[]>([]);
+  const [myRequests, setMyRequests] = useState<SalarySlipRequest[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [requesting, setRequesting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [previewSlip, setPreviewSlip] = useState<SalarySlipData | null>(null);
   const [printTarget, setPrintTarget] = useState<SalarySlipData | null>(null);
 
@@ -52,12 +59,14 @@ export default function MyPayroll() {
     setLoading(true);
     setError(null);
     try {
-      const [trackerRes, slipsRes] = await Promise.all([
+      const [trackerRes, slipsRes, reqRes] = await Promise.all([
         fetchMyPayrollTracker(selectedMonth, selectedYear),
         fetchMySalarySlips(),
+        fetchMySalarySlipRequests(),
       ]);
       setTracker(trackerRes);
       setMySlips(slipsRes);
+      setMyRequests(reqRes);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Failed to load your payroll details.",
@@ -152,9 +161,31 @@ export default function MyPayroll() {
               Refresh
             </button>
 
+            <button
+              type="button"
+              onClick={async () => {
+                setRequesting(true);
+                setError(null);
+                setNotice(null);
+                try {
+                  await createMySalarySlipRequest({ payMonth: selectedMonth, payYear: selectedYear });
+                  setNotice(`Salary slip request submitted for ${formatMonthYear(selectedMonth, selectedYear)}. Admin/HR will issue it.`);
+                  await loadData();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Failed to submit salary slip request.");
+                } finally {
+                  setRequesting(false);
+                }
+              }}
+              disabled={requesting || loading}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d61e7] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1752c8] transition shadow-xs disabled:opacity-60 cursor-pointer"
+            >
+              {requesting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+              Request Salary Slip
+            </button>
             <Link
               to="/leaves"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d61e7] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1752c8] transition shadow-xs"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-xs"
             >
               <CalendarOff className="w-3.5 h-3.5" />
               Manage Leaves
@@ -166,6 +197,12 @@ export default function MyPayroll() {
           <div className="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
             <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
             <span>{error}</span>
+          </div>
+        )}
+        {notice && (
+          <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>{notice}</span>
           </div>
         )}
 
@@ -426,6 +463,53 @@ export default function MyPayroll() {
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* My Salary Slip Requests */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">My Salary Slip Requests</h2>
+                  <p className="text-[11px] text-slate-500">Request a slip for a month. Admin/HR will generate and issue it.</p>
+                </div>
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-700">{myRequests.length}</span>
+              </div>
+              {myRequests.length === 0 ? (
+                <div className="py-8 px-4 text-center text-[11px] text-slate-500">No salary slip requests yet.</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 uppercase text-[11px] font-bold tracking-wider">
+                        <th className="py-3 px-4">Period</th>
+                        <th className="py-3 px-4">Requested On</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4">Note</th>
+                        <th className="py-3 px-4 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {myRequests.map((r) => (
+                        <tr key={r.id} className="hover:bg-slate-50/70">
+                          <td className="py-3 px-4 font-semibold text-slate-800">{formatMonthYear(r.payMonth, r.payYear)}</td>
+                          <td className="py-3 px-4 text-slate-600">{formatSlipDate(r.createdAt)}</td>
+                          <td className="py-3 px-4">
+                            <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${r.status === 'PENDING' ? 'bg-amber-50 text-amber-700 border-amber-200' : r.status === 'FULFILLED' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : r.status === 'REJECTED' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>{r.status}</span>
+                          </td>
+                          <td className="py-3 px-4 text-slate-600 max-w-[260px] truncate" title={r.reviewNote || r.message || ''}>{r.reviewNote || r.message || '�'}</td>
+                          <td className="py-3 px-4 text-right">
+                            {r.status === 'PENDING' ? (
+                              <button type="button" onClick={async () => { try { await cancelMySalarySlipRequest(r.id); setNotice('Request cancelled.'); await loadData(); } catch (err) { setError(err instanceof Error ? err.message : 'Failed to cancel request.'); } }} className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer">Cancel</button>
+                            ) : r.fulfilledSlip ? (
+                              <button type="button" onClick={() => { const slip = mySlips.find(s => s.id === r.fulfilledSlip?.id); if (slip) setPreviewSlip(slip); }} className="text-xs font-semibold text-[#1d61e7] hover:underline cursor-pointer">View Slip</button>
+                            ) : <span className="text-slate-400">�</span>}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
             {/* Issued & Paid Salary Slips History */}

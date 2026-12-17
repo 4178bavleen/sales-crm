@@ -1,9 +1,9 @@
-# Current Task
+﻿# Current Task
 
 - **Task Title**: None
 - **Objective**: No active task assigned yet.
 - **Status**: READY FOR NEW TASK
-- **Background**: The `.ai/` documentation and `AGENTS.md` entry point are up to date. Recent completed tasks archived under `.ai/tasks/completed/`.
+- **Background**: Last completed task archived at `.ai/tasks/completed/2026-12-17-salary-slip-requested-tag.md`.
 - **Scope**: N/A
 - **Files / Modules Affected**: None
 - **Implementation Plan**:

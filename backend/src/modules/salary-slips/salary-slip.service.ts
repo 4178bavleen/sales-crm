@@ -963,6 +963,15 @@ export async function createSalarySlip(input: CreateSalarySlipInput, actorId: nu
     }
   }
 
+  if (created.employeeId && (created.status === 'ISSUED' || created.status === 'PAID')) {
+    try {
+      await fulfillPendingSalarySlipRequestsForSlip(
+        { id: created.id, employeeId: created.employeeId, payMonth: created.payMonth, payYear: created.payYear, status: created.status },
+        actorId,
+      )
+    } catch {}
+  }
+
   return serializeSalarySlip(created)
 }
 
@@ -1252,6 +1261,17 @@ export async function updateSalarySlipStatus(
       })
     } catch {
       // ignore notification delivery errors
+    }
+  }
+
+  if (existing.employeeId && (status === 'ISSUED' || status === 'PAID')) {
+    try {
+      await fulfillPendingSalarySlipRequestsForSlip(
+        { id, employeeId: existing.employeeId, payMonth: existing.payMonth, payYear: existing.payYear, status },
+        actorId,
+      )
+    } catch {
+      // ignore request fulfillment side effects
     }
   }
 
@@ -1863,4 +1883,310 @@ export async function getMySalarySlipById(userId: number, id: number) {
   }
 
   return serializeSalarySlip(record)
+}
+const salarySlipRequestInclude = {
+  employee: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      employeeProfile: {
+        select: {
+          employeeCode: true,
+          department: { select: { name: true } },
+          designation: { select: { name: true } },
+          designationTitle: true,
+        },
+      },
+    },
+  },
+  reviewedBy: {
+    select: { id: true, name: true, email: true },
+  },
+  fulfilledSlip: {
+    select: {
+      id: true,
+      slipNumber: true,
+      status: true,
+      payMonth: true,
+      payYear: true,
+      netPay: true,
+      currency: true,
+      issueDate: true,
+    },
+  },
+} satisfies Prisma.SalarySlipRequestInclude
+
+function serializeSalarySlipRequest(record: any) {
+  return {
+    id: record.id,
+    employeeId: record.employeeId,
+    payMonth: record.payMonth,
+    payYear: record.payYear,
+    message: record.message ?? '',
+    status: record.status,
+    reviewedById: record.reviewedById ?? null,
+    reviewedAt: record.reviewedAt ? record.reviewedAt.toISOString() : null,
+    reviewNote: record.reviewNote ?? '',
+    fulfilledSlipId: record.fulfilledSlipId ?? null,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
+    employee: record.employee
+      ? {
+          id: record.employee.id,
+          name: record.employee.name,
+          email: record.employee.email,
+          employeeCode: record.employee.employeeProfile?.employeeCode ?? null,
+          departmentName: record.employee.employeeProfile?.department?.name ?? null,
+          designation:
+            record.employee.employeeProfile?.designationTitle ||
+            record.employee.employeeProfile?.designation?.name ||
+            null,
+        }
+      : null,
+    reviewedBy: record.reviewedBy ?? null,
+    fulfilledSlip: record.fulfilledSlip
+      ? {
+          ...record.fulfilledSlip,
+          netPay: Number(record.fulfilledSlip.netPay ?? 0),
+          issueDate: formatDateOnly(record.fulfilledSlip.issueDate),
+        }
+      : null,
+  }
+}
+
+async function getSalarySlipRequestRecipients(excludeUserId?: number) {
+  const users = await prisma.user.findMany({
+    where: {
+      deletedAt: null,
+      isActive: true,
+      ...(excludeUserId ? { id: { not: excludeUserId } } : {}),
+      OR: [
+        { role: { name: { equals: 'ADMIN', mode: 'insensitive' } } },
+        { role: { name: { contains: 'HR', mode: 'insensitive' } } },
+        { role: { permissions: { some: { permission: { code: { in: ['salary_slips.create', 'salary_slips.edit', 'salary_slips.issue'] } } } } } },
+      ],
+    },
+    select: { id: true },
+  })
+  return Array.from(new Set(users.map((u) => u.id)))
+}
+
+export async function createSalarySlipRequest(userId: number, input: { payMonth: number; payYear: number; message?: string | null }) {
+  const existingIssued = await prisma.salarySlip.findFirst({
+    where: {
+      employeeId: userId,
+      payMonth: input.payMonth,
+      payYear: input.payYear,
+      deletedAt: null,
+      status: { in: ['ISSUED', 'PAID'] },
+    },
+    select: { id: true, slipNumber: true },
+  })
+  if (existingIssued) {
+    throw new SalarySlipError(`Salary slip for this month is already ${existingIssued.slipNumber ? `issued (${existingIssued.slipNumber})` : 'issued'}.`, 409)
+  }
+
+  const existingPending = await prisma.salarySlipRequest.findFirst({
+    where: {
+      employeeId: userId,
+      payMonth: input.payMonth,
+      payYear: input.payYear,
+      status: 'PENDING',
+    },
+    select: { id: true },
+  })
+  if (existingPending) {
+    throw new SalarySlipError('A pending salary slip request for this month already exists.', 409)
+  }
+
+  const created = await prisma.salarySlipRequest.create({
+    data: {
+      employeeId: userId,
+      payMonth: input.payMonth,
+      payYear: input.payYear,
+      message: input.message?.trim() || null,
+      status: 'PENDING',
+    },
+    include: salarySlipRequestInclude,
+  })
+
+  const recipientIds = await getSalarySlipRequestRecipients(userId)
+  const period = `${String(input.payMonth).padStart(2, '0')}/${input.payYear}`
+  await Promise.allSettled(
+    recipientIds.map((rid) =>
+      createInAppNotification({
+        userId: rid,
+        type: 'SALARY_SLIP_REQUESTED',
+        title: `Salary Slip Requested (${period})`,
+        body: `${created.employee?.name || 'An employee'} requested a salary slip for ${period}.${created.message ? ` Note: ${created.message}` : ''}`,
+        entityType: 'salary_slip_request',
+        entityId: created.id,
+      }),
+    ),
+  )
+
+  await logAudit({
+    actorId: userId,
+    action: 'CREATE',
+    entityType: 'SALARY_SLIP_REQUEST',
+    entityId: created.id,
+    after: { payMonth: input.payMonth, payYear: input.payYear, status: 'PENDING' },
+  })
+
+  return serializeSalarySlipRequest(created)
+}
+
+export async function listMySalarySlipRequests(userId: number) {
+  const items = await prisma.salarySlipRequest.findMany({
+    where: { employeeId: userId },
+    orderBy: [{ createdAt: 'desc' }],
+    include: salarySlipRequestInclude,
+  })
+  return items.map(serializeSalarySlipRequest)
+}
+
+export async function cancelMySalarySlipRequest(userId: number, requestId: number) {
+  const existing = await prisma.salarySlipRequest.findFirst({
+    where: { id: requestId, employeeId: userId },
+    select: { id: true, status: true },
+  })
+  if (!existing) throw new SalarySlipError('Salary slip request not found', 404)
+  if (existing.status !== 'PENDING') {
+    throw new SalarySlipError('Only pending requests can be cancelled', 400)
+  }
+
+  const updated = await prisma.salarySlipRequest.update({
+    where: { id: requestId },
+    data: { status: 'CANCELLED', reviewNote: 'Cancelled by employee', reviewedAt: new Date() },
+    include: salarySlipRequestInclude,
+  })
+
+  await logAudit({
+    actorId: userId,
+    action: 'CANCEL',
+    entityType: 'SALARY_SLIP_REQUEST',
+    entityId: requestId,
+    before: { status: existing.status },
+    after: { status: 'CANCELLED' },
+  })
+
+  return serializeSalarySlipRequest(updated)
+}
+
+export async function listSalarySlipRequests(filters: { status?: string; employeeId?: number; payMonth?: number; payYear?: number; page?: number; limit?: number }) {
+  const page = Math.max(1, filters.page ?? 1)
+  const limit = Math.min(200, Math.max(1, filters.limit ?? 50))
+  const skip = (page - 1) * limit
+
+  const where: Prisma.SalarySlipRequestWhereInput = {}
+  if (filters.status && filters.status !== 'ALL') where.status = filters.status as any
+  if (filters.employeeId) where.employeeId = filters.employeeId
+  if (filters.payMonth) where.payMonth = filters.payMonth
+  if (filters.payYear) where.payYear = filters.payYear
+
+  const [items, total] = await prisma.$transaction([
+    prisma.salarySlipRequest.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+      include: salarySlipRequestInclude,
+    }),
+    prisma.salarySlipRequest.count({ where }),
+  ])
+
+  return {
+    data: items.map(serializeSalarySlipRequest),
+    pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+  }
+}
+
+export async function reviewSalarySlipRequest(requestId: number, actorId: number, input: { status: 'FULFILLED' | 'REJECTED'; reviewNote?: string | null; fulfilledSlipId?: number | null }) {
+  const existing = await prisma.salarySlipRequest.findFirst({
+    where: { id: requestId },
+    include: { employee: { select: { id: true, name: true } } },
+  })
+  if (!existing) throw new SalarySlipError('Salary slip request not found', 404)
+  if (existing.status !== 'PENDING') {
+    throw new SalarySlipError('Only pending requests can be reviewed', 400)
+  }
+
+  let fulfilledSlipId = input.fulfilledSlipId ?? null
+  if (input.status === 'FULFILLED') {
+    if (fulfilledSlipId) {
+      const slip = await prisma.salarySlip.findFirst({
+        where: { id: fulfilledSlipId, deletedAt: null, employeeId: existing.employeeId },
+        select: { id: true, status: true },
+      })
+      if (!slip) throw new SalarySlipError('Fulfilled slip not found for this employee', 404)
+    } else {
+      const slip = await prisma.salarySlip.findFirst({
+        where: {
+          employeeId: existing.employeeId,
+          payMonth: existing.payMonth,
+          payYear: existing.payYear,
+          deletedAt: null,
+          status: { in: ['ISSUED', 'PAID'] },
+        },
+        orderBy: { updatedAt: 'desc' },
+        select: { id: true },
+      })
+      fulfilledSlipId = slip?.id ?? null
+    }
+  }
+
+  const updated = await prisma.salarySlipRequest.update({
+    where: { id: requestId },
+    data: {
+      status: input.status,
+      reviewedById: actorId,
+      reviewedAt: new Date(),
+      reviewNote: input.reviewNote?.trim() || null,
+      fulfilledSlipId: input.status === 'FULFILLED' ? fulfilledSlipId : null,
+    },
+    include: salarySlipRequestInclude,
+  })
+
+  await logAudit({
+    actorId,
+    action: input.status === 'FULFILLED' ? 'FULFILL' : 'REJECT',
+    entityType: 'SALARY_SLIP_REQUEST',
+    entityId: requestId,
+    before: { status: existing.status },
+    after: { status: input.status, fulfilledSlipId: updated.fulfilledSlipId },
+  })
+
+  try {
+    await createInAppNotification({
+      userId: existing.employeeId,
+      type: input.status === 'FULFILLED' ? 'SALARY_SLIP_REQUEST_FULFILLED' : 'SALARY_SLIP_REQUEST_REJECTED',
+      title: `Salary Slip Request ${input.status === 'FULFILLED' ? 'Fulfilled' : 'Rejected'}`,
+      body: `Your salary slip request for ${String(existing.payMonth).padStart(2, '0')}/${existing.payYear} was ${input.status.toLowerCase()}.${input.reviewNote?.trim() ? ` Note: ${input.reviewNote.trim()}` : ''}`,
+      entityType: 'salary_slip_request',
+      entityId: requestId,
+    })
+  } catch {}
+
+  return serializeSalarySlipRequest(updated)
+}
+
+export async function fulfillPendingSalarySlipRequestsForSlip(slip: { id: number; employeeId: number | null; payMonth: number; payYear: number; status: string }, actorId: number) {
+  if (!slip.employeeId) return
+  if (slip.status !== 'ISSUED' && slip.status !== 'PAID') return
+  await prisma.salarySlipRequest.updateMany({
+    where: {
+      employeeId: slip.employeeId,
+      payMonth: slip.payMonth,
+      payYear: slip.payYear,
+      status: 'PENDING',
+    },
+    data: {
+      status: 'FULFILLED',
+      reviewedById: actorId,
+      reviewedAt: new Date(),
+      fulfilledSlipId: slip.id,
+      reviewNote: 'Fulfilled by issued salary slip',
+    },
+  })
 }

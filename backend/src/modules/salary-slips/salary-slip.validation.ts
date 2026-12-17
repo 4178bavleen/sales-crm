@@ -116,7 +116,35 @@ export const generateMonthlyPayrollSchema = z.object({
   employeeIds: z.array(z.coerce.number().int().positive()).optional(),
 })
 
+export const salarySlipRequestStatusEnum = z.enum(['PENDING', 'FULFILLED', 'REJECTED', 'CANCELLED'])
+
+export const createSalarySlipRequestSchema = z.object({
+  payMonth: z.coerce.number().int().min(1).max(12),
+  payYear: z.coerce.number().int().min(2000).max(2100),
+  message: z.string().trim().max(1000).optional().nullable(),
+})
+
+export const reviewSalarySlipRequestSchema = z.object({
+  status: z.enum(['FULFILLED', 'REJECTED']),
+  reviewNote: z.string().trim().max(1000).optional().nullable(),
+  fulfilledSlipId: z.coerce.number().int().positive().optional().nullable(),
+})
+
+export const salarySlipRequestFilterSchema = z.object({
+  status: z.enum(['ALL', 'PENDING', 'FULFILLED', 'REJECTED', 'CANCELLED']).optional(),
+  employeeId: z.coerce.number().int().positive().optional(),
+  payMonth: z.coerce.number().int().min(1).max(12).optional(),
+  payYear: z.coerce.number().int().min(2000).max(2100).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+})
+
+export const salarySlipRequestIdSchema = z.coerce.number().int().positive('Invalid salary slip request ID')
+
 export type CreateSalarySlipInput = z.infer<typeof createSalarySlipSchema>
 export type UpdateSalarySlipInput = z.infer<typeof updateSalarySlipSchema>
 export type SalarySlipFilterInput = z.infer<typeof salarySlipFilterSchema>
 export type GenerateMonthlyPayrollInput = z.infer<typeof generateMonthlyPayrollSchema>
+export type CreateSalarySlipRequestInput = z.infer<typeof createSalarySlipRequestSchema>
+export type ReviewSalarySlipRequestInput = z.infer<typeof reviewSalarySlipRequestSchema>
+export type SalarySlipRequestFilterInput = z.infer<typeof salarySlipRequestFilterSchema>

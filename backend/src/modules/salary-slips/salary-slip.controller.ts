@@ -18,6 +18,11 @@ import {
   syncSalarySlipLop,
   updateSalarySlip,
   updateSalarySlipStatus,
+  createSalarySlipRequest,
+  listMySalarySlipRequests,
+  cancelMySalarySlipRequest,
+  listSalarySlipRequests,
+  reviewSalarySlipRequest,
 } from './salary-slip.service.js'
 import {
   attendanceSummaryQuerySchema,
@@ -28,6 +33,10 @@ import {
   salarySlipIdSchema,
   updateSalarySlipSchema,
   updateSalarySlipStatusSchema,
+  createSalarySlipRequestSchema,
+  reviewSalarySlipRequestSchema,
+  salarySlipRequestFilterSchema,
+  salarySlipRequestIdSchema,
 } from './salary-slip.validation.js'
 
 function handleSalarySlipError(error: unknown, res: Response, next: NextFunction) {
@@ -306,6 +315,77 @@ export async function getMySalarySlipByIdController(
   try {
     const id = salarySlipIdSchema.parse(req.params.id)
     const data = await getMySalarySlipById(req.user!.id, id)
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    handleSalarySlipError(error, res, next)
+  }
+}
+
+
+export async function createMySalarySlipRequestController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const payload = createSalarySlipRequestSchema.parse(req.body)
+    const data = await createSalarySlipRequest(req.user!.id, payload)
+    res.status(201).json({ success: true, data })
+  } catch (error) {
+    handleSalarySlipError(error, res, next)
+  }
+}
+
+export async function listMySalarySlipRequestsController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const data = await listMySalarySlipRequests(req.user!.id)
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    handleSalarySlipError(error, res, next)
+  }
+}
+
+export async function cancelMySalarySlipRequestController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const id = salarySlipRequestIdSchema.parse(req.params.id)
+    const data = await cancelMySalarySlipRequest(req.user!.id, id)
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    handleSalarySlipError(error, res, next)
+  }
+}
+
+export async function listSalarySlipRequestsController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const filters = salarySlipRequestFilterSchema.parse(req.query)
+    const result = await listSalarySlipRequests(filters)
+    res.status(200).json({ success: true, data: result })
+  } catch (error) {
+    handleSalarySlipError(error, res, next)
+  }
+}
+
+export async function reviewSalarySlipRequestController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const id = salarySlipRequestIdSchema.parse(req.params.id)
+    const payload = reviewSalarySlipRequestSchema.parse(req.body)
+    const data = await reviewSalarySlipRequest(id, req.user!.id, payload)
     res.status(200).json({ success: true, data })
   } catch (error) {
     handleSalarySlipError(error, res, next)

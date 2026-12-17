@@ -18,6 +18,11 @@ import {
   syncSalarySlipLopController,
   updateSalarySlipController,
   updateSalarySlipStatusController,
+  createMySalarySlipRequestController,
+  listMySalarySlipRequestsController,
+  cancelMySalarySlipRequestController,
+  listSalarySlipRequestsController,
+  reviewSalarySlipRequestController,
 } from './salary-slip.controller.js'
 import { ensureSalarySlipPermissions } from './salary-slip.service.js'
 
@@ -31,6 +36,21 @@ router.get(
   '/my/tracker',
   requireAnyPermission('salary_slips.view_own', 'salary_slips.view'),
   getMyPayrollTrackerController,
+)
+router.get(
+  '/my/requests',
+  requireAnyPermission('salary_slips.view_own', 'salary_slips.view'),
+  listMySalarySlipRequestsController,
+)
+router.post(
+  '/my/requests',
+  requireAnyPermission('salary_slips.view_own', 'salary_slips.view'),
+  createMySalarySlipRequestController,
+)
+router.post(
+  '/my/requests/:id/cancel',
+  requireAnyPermission('salary_slips.view_own', 'salary_slips.view'),
+  cancelMySalarySlipRequestController,
 )
 router.get(
   '/my',
@@ -63,6 +83,13 @@ router.post(
   '/generate-monthly',
   requirePermission('salary_slips.create'),
   generateMonthlyPayrollController,
+)
+
+router.get('/requests', requirePermission('salary_slips.view'), listSalarySlipRequestsController)
+router.patch(
+  '/requests/:id/review',
+  requireAnyPermission('salary_slips.edit', 'salary_slips.issue'),
+  reviewSalarySlipRequestController,
 )
 
 router.get('/', requirePermission('salary_slips.view'), listSalarySlipsController)

@@ -30,10 +30,11 @@ import {
   fetchSalarySlipStats,
   fetchEmployeePayrollTracker,
   fetchSalarySlips,
+  fetchSalarySlipRequests,
+  reviewSalarySlipRequestApi,
   formatMonthYear,
   formatSalaryCurrency,
   formatSlipDate,
-  generateMonthlyPayrollApi,
   syncSalarySlipLopApi,
   updateSalarySlipStatusApi,
 } from "../../lib/salarySlips";
@@ -43,6 +44,7 @@ import type {
   SalarySlipEmployeeOption,
   SalarySlipStats,
   SalarySlipStatus,
+  SalarySlipRequest,
 } from "../../types/salarySlip";
 
 const CURRENT_DATE = new Date();
@@ -58,12 +60,12 @@ export default function SalarySlips() {
   const [selectedMonth, setSelectedMonth] = useState<number>(INITIAL_MONTH);
   const [selectedYear, setSelectedYear] = useState<number>(INITIAL_YEAR);
 
-  const [activeTab, setActiveTab] = useState<"employees" | "all">("employees");
+  const [activeTab, setActiveTab] = useState<"employees" | "all" | "requests">("employees");
   const [employees, setEmployees] = useState<SalarySlipEmployeeOption[]>([]);
   const [slips, setSlips] = useState<SalarySlipData[]>([]);
+  const [slipRequests, setSlipRequests] = useState<SalarySlipRequest[]>([]);
   const [serverStats, setServerStats] = useState<SalarySlipStats | null>(null);
   const [loading, setLoading] = useState(true);
-  const [generatingPayroll, setGeneratingPayroll] = useState(false);
   const [busyId, setBusyId] = useState<number | string | null>(null);
 
   const [statusFilter, setStatusFilter] = useState<"ALL" | SalarySlipStatus>("ALL");
@@ -89,14 +91,16 @@ export default function SalarySlips() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [slipsRes, optionsRes, statsRes] = await Promise.all([
+      const [slipsRes, optionsRes, statsRes, reqRes] = await Promise.all([
         fetchSalarySlips({ limit: 200 }),
         fetchSalarySlipOptions(selectedMonth, selectedYear),
         fetchSalarySlipStats(),
+        fetchSalarySlipRequests({ limit: 100 }),
       ]);
       setSlips(slipsRes.data);
       setEmployees(optionsRes.employees);
       setServerStats(statsRes);
+      setSlipRequests(reqRes.data);
     } catch (err) {
       showToast(
         "error",
@@ -197,37 +201,6 @@ export default function SalarySlips() {
     }
   };
 
-  const handleGenerateMonthlyPayroll = async () => {
-    const label = formatMonthYear(selectedMonth, selectedYear);
-    if (
-      !window.confirm(
-        `Generate draft payroll salary slips for all active employees with configured salaries for ${label}? Existing slips for ${label} will be skipped.`,
-      )
-    ) {
-      return;
-    }
-    setGeneratingPayroll(true);
-    try {
-      const res = await generateMonthlyPayrollApi({
-        payMonth: selectedMonth,
-        payYear: selectedYear,
-        status: "DRAFT",
-      });
-      await loadData();
-      showToast(
-        "success",
-        `Generated ${res.createdCount} payroll slip(s) for ${label}${res.skippedCount > 0 ? ` (${res.skippedCount} skipped)` : ""}.`,
-      );
-    } catch (err) {
-      showToast(
-        "error",
-        err instanceof Error ? err.message : "Failed to generate monthly payroll.",
-      );
-    } finally {
-      setGeneratingPayroll(false);
-    }
-  };
-
   const handleOpenEmployeeTracker = async (emp: SalarySlipEmployeeOption) => {
     setTrackedEmployee(emp);
     setTrackedDetails(null);
@@ -282,6 +255,23 @@ export default function SalarySlips() {
       totalNetPay: serverStats?.totalNetPay ?? 0,
     };
   }, [employees.length, serverStats, slips.length]);
+
+  const pendingRequestKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const r of slipRequests) {
+      if (r.status !== "PENDING") continue;
+      const empId = Number(r.employeeId ?? r.employee?.id);
+      if (!Number.isFinite(empId)) continue;
+      keys.add(`${empId}-${r.payMonth}-${r.payYear}`);
+    }
+    return keys;
+  }, [slipRequests]);
+
+  const hasPendingRequest = useCallback(
+    (employeeId: number, month: number, year: number) =>
+      pendingRequestKeys.has(`${employeeId}-${month}-${year}`),
+    [pendingRequestKeys],
+  );
 
   const filteredEmployees = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -352,31 +342,14 @@ export default function SalarySlips() {
             </button>
 
             {canCreate && (
-              <>
-                <button
-                  type="button"
-                  disabled={generatingPayroll || loading}
-                  onClick={() => void handleGenerateMonthlyPayroll()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition cursor-pointer shadow-xs disabled:opacity-60"
-                  title={`Bulk generate draft salary slips for ${formatMonthYear(selectedMonth, selectedYear)}`}
-                >
-                  {generatingPayroll ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Banknote className="w-3.5 h-3.5" />
-                  )}
-                  Generate {formatMonthYear(selectedMonth, selectedYear)} Payroll
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => navigate("/salary-slips/new")}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d61e7] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1752c8] transition cursor-pointer shadow-sm shadow-blue-600/20"
-                >
-                  <Plus className="w-4 h-4" />
-                  Add Salary Slip
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => navigate("/salary-slips/new")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d61e7] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1752c8] transition cursor-pointer shadow-sm shadow-blue-600/20"
+              >
+                <Plus className="w-4 h-4" />
+                Add Salary Slip
+              </button>
             )}
           </div>
         </div>
@@ -532,7 +505,66 @@ export default function SalarySlips() {
             </div>
 
             {/* Secondary Filters for All Salary Slips Tab */}
-            {activeTab === "all" && (
+    
+        {activeTab === "requests" && (
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Employee Salary Slip Requests</h2>
+                <p className="text-[11px] text-slate-500">Employees request slips here. Create/issue the slip, then mark fulfilled (auto-fulfilled when an issued/paid slip exists for same month).</p>
+              </div>
+              <button type="button" onClick={() => void loadData()} className="text-xs font-semibold text-[#1d61e7] hover:underline cursor-pointer">Refresh</button>
+            </div>
+            {slipRequests.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-500">No salary slip requests.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 uppercase text-[11px] font-bold tracking-wider">
+                      <th className="py-3 px-4">Employee</th>
+                      <th className="py-3 px-4">Requested Period</th>
+                      <th className="py-3 px-4">Requested On</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">Message</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {slipRequests.map((r) => (
+                      <tr key={r.id} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-slate-800">{r.employee?.name || "Employee"}</div>
+                          <div className="text-[11px] text-slate-500">{r.employee?.employeeCode || r.employee?.email || ""}</div>
+                        </td>
+                        <td className="py-3 px-4 font-semibold text-slate-800">{formatMonthYear(r.payMonth, r.payYear)}</td>
+                        <td className="py-3 px-4 text-slate-600">{formatSlipDate(r.createdAt)}</td>
+                        <td className="py-3 px-4">
+                          <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${r.status === 'PENDING' ? 'bg-amber-50 text-amber-700 border-amber-200' : r.status === 'FULFILLED' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : r.status === 'REJECTED' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>{r.status}</span>
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 max-w-[260px] truncate" title={r.reviewNote || r.message || ""}>{r.reviewNote || r.message || "�"}</td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="inline-flex items-center gap-2 justify-end">
+                            {r.status === "PENDING" && canCreate && (
+                              <button type="button" onClick={() => navigate(`/salary-slips/new?employeeId=${r.employeeId}&month=${r.payMonth}&year=${r.payYear}&requestId=${r.id}`)} className="text-xs font-semibold text-[#1d61e7] hover:underline cursor-pointer">Create Slip</button>
+                            )}
+                            {r.status === "PENDING" && (canEdit || canCreate) && (
+                              <button type="button" onClick={async () => { try { await reviewSalarySlipRequestApi(r.id, { status: "FULFILLED" }); showToast("success", "Request marked fulfilled."); await loadData(); } catch (err) { showToast("error", err instanceof Error ? err.message : "Failed to update request."); } }} className="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer">Mark Fulfilled</button>
+                            )}
+                            {r.status === "PENDING" && (canEdit || canCreate) && (
+                              <button type="button" onClick={async () => { const note = window.prompt("Rejection note (optional):") || undefined; try { await reviewSalarySlipRequestApi(r.id, { status: "REJECTED", reviewNote: note }); showToast("success", "Request rejected."); await loadData(); } catch (err) { showToast("error", err instanceof Error ? err.message : "Failed to reject request."); } }} className="text-xs font-semibold text-rose-600 hover:underline cursor-pointer">Reject</button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+        {activeTab === "all" && (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100">
                 <div className="flex flex-wrap items-center gap-2">
                   <select
@@ -642,6 +674,7 @@ export default function SalarySlips() {
                           selectedMonth,
                           selectedYear,
                         );
+                        const requested = hasPendingRequest(emp.id, selectedMonth, selectedYear);
 
                         return (
                           <tr
@@ -734,11 +767,18 @@ export default function SalarySlips() {
                                       </span>
                                     </div>
                                     <div className="text-[10px] text-slate-500 mt-0.5">
-                                      {SALARY_SLIP_STATUS_CONFIG[slip.status].label} • Net{" "}
+                                      {SALARY_SLIP_STATUS_CONFIG[slip.status].label} �?� Net{" "}
                                       <strong className="text-slate-700">
                                         {formatSalaryCurrency(slip.netPay, slip.currency)}
                                       </strong>
                                     </div>
+                                    {requested && (
+                                      <div className="mt-1">
+                                        <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                                          Requested
+                                        </span>
+                                      </div>
+                                    )}
                                   </button>
 
                                   <div className="flex items-center gap-0.5 shrink-0">
@@ -792,18 +832,25 @@ export default function SalarySlips() {
                                   </div>
                                 </div>
                               ) : canCreate ? (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    navigate(
-                                      `/salary-slips/new?employeeId=${emp.id}&month=${selectedMonth}&year=${selectedYear}`,
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-[11px] font-medium text-slate-600 hover:border-blue-300 hover:bg-blue-50/60 hover:text-[#1d61e7] transition cursor-pointer"
-                                >
-                                  <Plus className="w-3.5 h-3.5" />
-                                  Generate Slip
-                                </button>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  {requested && (
+                                    <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                                      Requested
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      navigate(
+                                        `/salary-slips/new?employeeId=${emp.id}&month=${selectedMonth}&year=${selectedYear}`,
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-[11px] font-medium text-slate-600 hover:border-blue-300 hover:bg-blue-50/60 hover:text-[#1d61e7] transition cursor-pointer"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    Generate Slip
+                                  </button>
+                                </div>
                               ) : (
                                 <span className="text-[11px] text-slate-400">—</span>
                               )}
