@@ -1,3 +1,4 @@
+import { useCallback, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import Sidebar from "./components/layout/Sidebar";
 import Topbar from "./components/layout/Topbar";
@@ -53,14 +54,18 @@ function HomeRedirect() {
 
 /** The signed-in workspace: sidebar + topbar wrapped around the routed page. */
 function AppShell() {
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
+  const openMobileSidebar = useCallback(() => setMobileSidebarOpen(true), []);
+
   return (
     <div className="min-h-screen bg-[#f4f6f8] print:bg-white">
-      <Sidebar />
+      <Sidebar mobileOpen={mobileSidebarOpen} onMobileClose={closeMobileSidebar} />
 
-      <div className="min-h-screen md:ml-64 print:ml-0 flex flex-col">
-        <Topbar />
+      <div className="min-h-screen min-w-0 lg:ml-64 print:ml-0 flex flex-col">
+        <Topbar onMenuClick={openMobileSidebar} />
 
-        <main className="flex-1 p-4 md:p-6 lg:p-7 print:p-0">
+        <main className="min-w-0 flex-1 p-4 md:p-6 lg:p-7 print:p-0">
           <Routes>
             <Route path="/" element={<HomeRedirect />} />
             <Route path="/dashboard" element={<ProtectedRoute adminOnly><Dashboard /></ProtectedRoute>} />

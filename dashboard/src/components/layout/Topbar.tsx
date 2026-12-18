@@ -24,6 +24,7 @@ import {
   RotateCw,
   ExternalLink,
   Inbox,
+  Menu,
 } from "lucide-react";
 import { signOut } from "../../lib/auth";
 import { useSession } from "../../lib/useSession";
@@ -49,7 +50,7 @@ import type {
 import type { NotificationItem } from "../../types/notification";
 import SalesCrmLogo from "../ui/SalesCrmLogo";
 
-export default function Topbar() {
+export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   const navigate = useNavigate();
   const session = useSession();
   const userName = session?.user.name ?? "admin";
@@ -480,14 +481,22 @@ export default function Topbar() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white print:hidden">
-      <div className="flex h-16 items-center justify-between gap-4 px-4 md:px-8">
+      <div className="flex h-16 items-center justify-between gap-2 px-3 sm:gap-4 sm:px-4 md:px-6 lg:px-8">
         {/* Left: Brand mark & Global Search input */}
         <div className="flex min-w-0 flex-1 items-center gap-3">
+          <button
+            type="button"
+            aria-label="Open menu"
+            onClick={onMenuClick}
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 lg:hidden"
+          >
+            <Menu size={20} />
+          </button>
           {/* Brand mark — visible on small screens when sidebar is hidden */}
           <NavLink
             to="/"
             aria-label="Vibrantick Sales CRM — home"
-            className="md:hidden shrink-0"
+            className="lg:hidden shrink-0"
           >
             <SalesCrmLogo height="clamp(22px, 6.5vw, 30px)" />
           </NavLink>
@@ -495,7 +504,7 @@ export default function Topbar() {
           {/* Desktop Global Search Bar */}
           <div
             ref={searchContainerRef}
-            className="relative hidden w-full max-w-xl sm:block"
+            className="relative hidden w-full min-w-0 max-w-xl md:block"
           >
             <form onSubmit={handleSearchSubmit}>
               <div className="flex w-full items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 transition focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100 shadow-xs">
@@ -1087,14 +1096,14 @@ export default function Topbar() {
             type="button"
             aria-label="Toggle search"
             onClick={() => setShowMobileSearch((prev) => !prev)}
-            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 sm:hidden cursor-pointer"
+            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 md:hidden cursor-pointer"
           >
             {showMobileSearch ? <X size={20} /> : <Search size={20} />}
           </button>
         </div>
 
         {/* Right: Actions */}
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 lg:gap-3">
           {/* Notifications Dropdown */}
           <div className="relative" ref={notificationsRef}>
             <button
@@ -1416,7 +1425,7 @@ export default function Topbar() {
 
       {/* Expandable mobile search */}
       {showMobileSearch && (
-        <div className="border-t border-slate-100 p-3 sm:hidden bg-slate-50/50">
+        <div className="border-t border-slate-100 p-3 md:hidden bg-slate-50/50">
           <form onSubmit={handleSearchSubmit}>
             <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
               <Search size={16} className="shrink-0 text-slate-400" />

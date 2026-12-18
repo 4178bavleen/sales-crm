@@ -30,6 +30,7 @@ import {
   Settings as SettingsIcon,
   SlidersHorizontal,
   ChevronDown,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
@@ -217,7 +218,12 @@ const navSections: NavSection[] = [
   },
 ];
 
-export default function Sidebar() {
+interface SidebarProps {
+  mobileOpen?: boolean;
+  onMobileClose?: () => void;
+}
+
+export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
   const session = useSession();
   const location = useLocation();
   const { unreadCount } = useNotifications();
@@ -270,6 +276,19 @@ export default function Sidebar() {
     }
   }, [location.pathname]);
 
+  useEffect(() => {
+    onMobileClose?.();
+  }, [location.pathname, onMobileClose]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onMobileClose?.();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen, onMobileClose]);
+
   const userName = session?.user.name ?? "Gabriel Deora";
   const userRole = session?.user.role ?? "Admin";
 
@@ -282,14 +301,11 @@ export default function Sidebar() {
       .join("")
       .toUpperCase() || "GD";
 
-  return (
-    <aside
-      aria-label="Sidebar Navigation"
-      className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-slate-800/80 bg-[#0b1328] md:flex print:hidden"
-    >
+  const sidebarContent = (
+    <>
       {/* Brand Header */}
-      <div className="flex h-[72px] shrink-0 items-center px-5">
-        <NavLink to="/" className="flex items-center gap-3 min-w-0">
+      <div className="flex h-[72px] shrink-0 items-center justify-between gap-3 px-5">
+        <NavLink to="/" className="flex min-w-0 items-center gap-3" onClick={onMobileClose}>
           <img
             src="/logo/vib_logo.jpeg"
             alt="Vibrantick Infotech Solutions"
@@ -304,6 +320,14 @@ export default function Sidebar() {
             </span>
           </div>
         </NavLink>
+        <button
+          type="button"
+          aria-label="Close menu"
+          onClick={onMobileClose}
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white lg:hidden"
+        >
+          <X size={18} />
+        </button>
       </div>
 
       {/* Navigation */}
@@ -364,6 +388,7 @@ export default function Sidebar() {
                         key={path}
                         to={path}
                         end={path === "/" || path === "/offer-letters" || path === "/salary-slips"}
+                        onClick={onMobileClose}
                         className={({ isActive }) => {
                           const active = isActive || isAliasActive;
                           return `group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[13px] font-medium transition-all ${
@@ -427,6 +452,32 @@ export default function Sidebar() {
           </div>
         </div>
       </div>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      <aside
+        aria-label="Sidebar Navigation"
+        className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-slate-800/80 bg-[#0b1328] print:hidden lg:flex"
+      >
+        {sidebarContent}
+      </aside>
+
+      <div className={`fixed inset-0 z-50 lg:hidden print:hidden ${mobileOpen ? "" : "pointer-events-none"}`}>
+        <button
+          type="button"
+          aria-label="Close sidebar overlay"
+          onClick={onMobileClose}
+          className={`absolute inset-0 bg-slate-950/50 transition-opacity duration-200 ${mobileOpen ? "opacity-100" : "opacity-0"}`}
+        />
+        <aside
+          aria-label="Mobile Sidebar Navigation"
+          className={`absolute inset-y-0 left-0 flex w-[min(18rem,calc(100vw-1.5rem))] flex-col border-r border-slate-800/80 bg-[#0b1328] shadow-2xl transition-transform duration-200 ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}
+        >
+          {sidebarContent}
+        </aside>
+      </div>
+    </>
   );
 }

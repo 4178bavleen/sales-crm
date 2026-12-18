@@ -551,9 +551,9 @@ export default function Dashboard() {
   }, [selectedDate]);
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="min-w-0 space-y-6 pb-12">
       {/* TOP HEADER */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
@@ -627,7 +627,7 @@ export default function Dashboard() {
       )}
 
       {/* 1. PERSISTENT 5 STAT CARDS GRID (using Global StatCard) */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
         <StatCard
           label="Pipeline Value"
           value={formatCurrency(stats.pipelineValue)}
@@ -682,9 +682,9 @@ export default function Dashboard() {
       {/* 2. MIDDLE GRID: WORKSPACE (CHARTS + DEALS & PIPELINE) & CALENDAR/MEETINGS DECK */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
         {/* LEFT COLUMN: CHARTS, PIPELINE STAGES, LEADS (8 COLS) */}
-        <div className="space-y-6 xl:col-span-8">
+        <div className="min-w-0 space-y-6 xl:col-span-8">
           {/* CHARTS SECTION */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {/* Chart 1: Revenue Velocity Area Chart */}
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
               <div className="mb-4 flex items-center justify-between">
@@ -828,7 +828,7 @@ export default function Dashboard() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-3">
               {(customerAccounts.length > 0
                 ? customerAccounts
                 : [
@@ -1038,7 +1038,7 @@ export default function Dashboard() {
         </div>
 
         {/* RIGHT COLUMN: SMALL CALENDAR (MEETINGS & TASKS) + TEAM PERFORMANCE (4 COLS) */}
-        <div className="space-y-6 xl:col-span-4">
+        <div className="min-w-0 space-y-6 xl:col-span-4">
           {/* 5. SMALL CALENDAR WIDGET WITH MEETINGS AND TASKS */}
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
             <div className="mb-3 flex items-center justify-between">
