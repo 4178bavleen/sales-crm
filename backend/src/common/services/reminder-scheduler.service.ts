@@ -1,6 +1,7 @@
 import { prisma } from '../../config/database.js'
 import { createInAppNotification } from '../../modules/notifications/notification.service.js'
 import { checkTargetMilestones } from '../../modules/targets/target.service.js'
+import { processRecurringInvoices } from '../../modules/invoices/invoice.service.js'
 
 let isRunning = false
 
@@ -216,6 +217,9 @@ export async function runReminderChecks() {
 
     // 4. Sales Target Milestones: Check active revenue targets for 50%, 80%, 100% attainment
     await checkTargetMilestones()
+
+    // 5. Recurring monthly invoices: auto-generate when nextGenerateAt is due
+    await processRecurringInvoices()
   } catch (err) {
     console.error('Error running automated reminder check:', err)
   } finally {

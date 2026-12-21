@@ -1,4 +1,3 @@
-import { Mail, MapPin, Phone } from "lucide-react";
 import {
   PAYMENT_METHOD_LABELS,
   amountInWordsINR,
@@ -50,7 +49,7 @@ export default function SalarySlipPreview({ slip }: SalarySlipPreviewProps) {
       </div>
 
       {/* Main Letterhead Canvas */}
-      <div className="relative z-10 pl-7 sm:pl-11 pr-4 sm:pr-10 pt-6 sm:pt-8 pb-0 flex flex-col justify-between min-h-[1040px]">
+      <div className="relative z-10 pl-7 sm:pl-11 pr-4 sm:pr-10 pt-6 sm:pt-8 pb-8 sm:pb-10 flex flex-col justify-between min-h-[1040px]">
         <div className="space-y-4">
           {/* Top Letterhead Header */}
           <header className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-3 border-b border-slate-200">
@@ -299,65 +298,6 @@ export default function SalarySlipPreview({ slip }: SalarySlipPreviewProps) {
             )}
           </div>
         </div>
-
-        {/* Vibrantick Letterhead Footer */}
-        <footer className="relative -ml-7 sm:-ml-11 -mr-4 sm:-mr-10 mt-4 pt-4">
-          <div className="flex items-end justify-between gap-3">
-            <div className="relative flex items-center justify-center w-20 sm:w-24 h-20 sm:h-24 bg-[#3d70a4] rounded-tr-[40px] shrink-0 pl-4">
-              <VibrantickWingSvg className="w-10 h-10 sm:w-12 sm:h-12 text-white" />
-            </div>
-
-            <div className="pb-4 flex items-center gap-1.5 text-[11px] text-slate-800 font-medium">
-              <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-white">
-                <span className="bg-[#1877f2] px-1 py-0.5 rounded-[2px]">f</span>
-                <span className="bg-[#e1306c] px-1 py-0.5 rounded-[2px]">ig</span>
-                <span className="bg-[#1da1f2] px-1 py-0.5 rounded-[2px]">t</span>
-                <span className="bg-[#0a66c2] px-1 py-0.5 rounded-[2px]">in</span>
-              </span>
-              <span>{slip.companyWebsite || "www.vibrantick.com"}</span>
-            </div>
-
-            <div className="flex items-end gap-2">
-              <div className="pb-3 pr-1 space-y-1 text-[10px] sm:text-[11px] text-slate-800">
-                <div className="flex items-center gap-1.5">
-                  <span className="inline-flex h-4 w-4 items-center justify-center rounded-sm bg-[#0f2942] text-white shrink-0">
-                    <Phone className="w-2.5 h-2.5" />
-                  </span>
-                  <span>{slip.companyPhone1 || "+91 98704-43528"}</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="inline-flex h-4 w-4 items-center justify-center rounded-sm bg-[#0f2942] text-white shrink-0">
-                    <Phone className="w-2.5 h-2.5" />
-                  </span>
-                  <span>{slip.companyPhone2 || "+91 93045-73965"}</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="inline-flex h-4 w-4 items-center justify-center rounded-sm bg-[#0f2942] text-white shrink-0">
-                    <Mail className="w-2.5 h-2.5" />
-                  </span>
-                  <span>{slip.companyEmail || "info@vibrantick.com"}</span>
-                </div>
-                <div className="flex items-start gap-1.5 max-w-[260px]">
-                  <span className="inline-flex h-4 w-4 items-center justify-center rounded-sm bg-[#0f2942] text-white shrink-0 mt-0.5">
-                    <MapPin className="w-2.5 h-2.5" />
-                  </span>
-                  <span className="leading-tight">
-                    {slip.companyAddressLine1 ||
-                      "Office No. 36, Second Floor, D-185, Phase 8B,"}
-                    <br />
-                    {slip.companyAddressLine2 ||
-                      "Industrial Area, Sector 74, Sahibzada Ajit Singh Nagar (Mohali), Punjab-160055"}
-                  </span>
-                </div>
-              </div>
-
-              <div
-                aria-hidden="true"
-                className="w-6 sm:w-8 h-24 sm:h-28 bg-[#0b243b] rounded-tl-[24px] shrink-0"
-              />
-            </div>
-          </div>
-        </footer>
       </div>
     </div>
   );

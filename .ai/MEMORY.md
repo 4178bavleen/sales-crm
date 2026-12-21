@@ -91,6 +91,7 @@ Frontend page folders under `dashboard/src/pages/`:
 ## 7. Critical Implementation Patterns & Invariants
 
 - **Module structure**: `*.validation.ts` (Zod), `*.service.ts` (Prisma + `AppError` subclass + `logAudit`), `*.controller.ts`, `*.routes.ts`.
+- **Zod v4 schema composition**: `.partial()`/`.extend()` cannot be called on object schemas that already contain `.refine()`/`.superRefine()`. Define an unrefined base object, then derive the refined create schema and partial update schema from that base. Verified in `backend/src/modules/invoices/invoice.validation.ts`.
 - **Error handling**: Throw subclasses of `AppError` (or handle `ZodError` + module error in controller) so `errorMiddleware` returns structured HTTP status codes rather than `500 Internal server error`.
 - **API wrapper behavior**: `dashboard/src/lib/api.ts` prefixes `VITE_API_URL` (auto-appending `/api/v1` if bare origin), maps `>= 500` errors to a generic user-facing message, and **automatically unwraps `payload.data`** whenever `"data"` is a top-level key in the JSON response (so `request<T>()` returns the unwrapped `data` directly, and paginated list controllers should wrap `{ success: true, data: { data/items, pagination } }` rather than putting `data` and `pagination` as siblings).
 - **ESM import style in backend TS**: Relative imports inside `backend/src/` use `.js` extensions (e.g., `from './offer-letter.service.js'`).

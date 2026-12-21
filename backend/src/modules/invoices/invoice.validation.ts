@@ -12,7 +12,7 @@ export const invoiceItemSchema = z.object({
   taxPercent: z.number().min(0).max(100).default(18),
 })
 
-export const createInvoiceSchema = z.object({
+const invoiceBaseSchema = z.object({
   customerId: z.number().int().positive('Customer is required'),
   dealId: z.number().int().positive().nullable().optional(),
   billingAddress: z.string().trim().max(500).nullable().optional(),
@@ -20,13 +20,17 @@ export const createInvoiceSchema = z.object({
   issueDate: z.string().or(z.date()).transform((val) => new Date(val)),
   dueDate: z.string().or(z.date()).transform((val) => new Date(val)),
   status: z
-    .enum(['DRAFT', 'ISSUED', 'SENT', 'PAID', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED'])
-    .default('DRAFT'),
+    .enum(['DRAFT', 'PENDING', 'ISSUED', 'SENT', 'PAID', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED'])
+    .optional(),
   templateEdition: z
     .enum(['MODERN_EXECUTIVE', 'CLASSIC_CORPORATE', 'MINIMALIST_CLEAN', 'VIBRANT_TECH'])
     .default('VIBRANT_TECH'),
   taxType: z.enum(['INTRA_STATE', 'INTER_STATE', 'EXEMPT']).default('INTRA_STATE'),
-  currency: z.string().default('INR'),
+  currency: z.string().trim().toUpperCase().optional(),
+  billingType: z.enum(['ONE_TIME', 'MONTHLY']).default('ONE_TIME'),
+  recurrenceEnabled: z.boolean().optional(),
+  generateDaysBefore: z.coerce.number().int().min(0).max(60).nullable().optional(),
+  recurrenceEndDate: z.string().or(z.date()).transform((val) => new Date(val)).nullable().optional(),
   
   notes: z.string().nullable().optional(),
   terms: z.string().nullable().optional(),
@@ -35,8 +39,22 @@ export const createInvoiceSchema = z.object({
   items: z.array(invoiceItemSchema).min(1, 'At least one item is required'),
 })
 
-export const updateInvoiceSchema = createInvoiceSchema.partial().extend({
+export const createInvoiceSchema = invoiceBaseSchema.superRefine((v, ctx) => {
+  const monthly = v.billingType === 'MONTHLY' || v.recurrenceEnabled === true
+  if (monthly) {
+    if (v.generateDaysBefore === undefined || v.generateDaysBefore === null || Number.isNaN(v.generateDaysBefore)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['generateDaysBefore'], message: 'Generate days before is required for monthly invoices' })
+    }
+  }
+})
+
+export const updateInvoiceSchema = invoiceBaseSchema.partial().extend({
   items: z.array(invoiceItemSchema).optional(),
+}).superRefine((v, ctx) => {
+  const monthly = v.billingType === 'MONTHLY' || v.recurrenceEnabled === true
+  if (monthly && v.generateDaysBefore !== undefined && (v.generateDaysBefore === null || Number.isNaN(v.generateDaysBefore))) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['generateDaysBefore'], message: 'Generate days before is required for monthly invoices' })
+  }
 })
 
 export const listInvoicesSchema = z.object({
@@ -44,7 +62,7 @@ export const listInvoicesSchema = z.object({
   limit: z.coerce.number().int().positive().max(100).default(20),
   search: z.string().trim().optional(),
   status: z
-    .enum(['DRAFT', 'ISSUED', 'SENT', 'PAID', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED'])
+    .enum(['DRAFT', 'PENDING', 'ISSUED', 'SENT', 'PAID', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED'])
     .optional(),
   customerId: z.coerce.number().int().positive().optional(),
   dealId: z.coerce.number().int().positive().optional(),
@@ -101,6 +119,10 @@ export const updateInvoiceSettingsSchema = z.object({
   brandColor: z.string().regex(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/).or(z.literal('')).optional(),
   defaultNotes: z.string().nullable().optional(),
   defaultTerms: z.string().nullable().optional(),
+  enabledCurrencies: z
+    .array(z.string().trim().toUpperCase())
+    .min(1, 'At least one currency must be enabled')
+    .optional(),
 
   autoInvoiceOnDealWon: z.boolean().optional(),
   autoSyncCashflow: z.boolean().optional(),

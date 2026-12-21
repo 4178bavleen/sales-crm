@@ -62,9 +62,10 @@ export async function fetchNextInvoiceNumber(): Promise<string> {
   return data?.invoiceNumber || '';
 }
 
-export async function fetchInvoiceCurrencies(): Promise<InvoiceCurrenciesResponse> {
+export async function fetchInvoiceCurrencies(includeDisabled = false): Promise<InvoiceCurrenciesResponse> {
   const token = getToken();
-  const res = await request<any>(ENDPOINTS.invoices.currencies, { token });
+  const url = includeDisabled ? `${ENDPOINTS.invoices.currencies}?includeDisabled=true` : ENDPOINTS.invoices.currencies;
+  const res = await request<any>(url, { token });
   const data = res?.data !== undefined ? res.data : res;
   return {
     currencies: Array.isArray(data) ? data : data?.currencies || [],

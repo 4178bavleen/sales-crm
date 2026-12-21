@@ -41,6 +41,7 @@ import type {
   InvoiceTemplateEdition,
   InvoiceTaxType,
   InvoiceStatus,
+  InvoiceBillingType,
   CreateInvoicePayload,
   InvoiceSetting,
   InvoiceCurrency,
@@ -275,7 +276,10 @@ export default function InvoiceFormDialog({
     d.setDate(d.getDate() + 15);
     return d.toISOString().slice(0, 10);
   });
-  const [status, setStatus] = useState<InvoiceStatus>('DRAFT');
+  const [status, setStatus] = useState<InvoiceStatus | ''>('');
+  const [billingType, setBillingType] = useState<InvoiceBillingType>('ONE_TIME');
+  const [generateDaysBefore, setGenerateDaysBefore] = useState<number>(5);
+  const [recurrenceEndDate, setRecurrenceEndDate] = useState('');
   const [billingAddress, setBillingAddress] = useState('');
   const [templateEdition, setTemplateEdition] = useState<InvoiceTemplateEdition>('VIBRANT_TECH');
   const [taxType, setTaxType] = useState<InvoiceTaxType>('INTRA_STATE');
@@ -381,8 +385,11 @@ export default function InvoiceFormDialog({
         setSettings(settingsRes);
         if (currRes && Array.isArray(currRes.currencies)) {
           setCurrencies(currRes.currencies);
-          if (!isEdit && currRes.defaultCurrency) {
-            setCurrency(currRes.defaultCurrency);
+          if (!isEdit && currRes.currencies.length > 0) {
+            const preferred =
+              currRes.currencies.find((c) => c.code === currRes.defaultCurrency)?.code ||
+              currRes.currencies[0].code;
+            setCurrency(preferred);
           }
         }
 
@@ -405,6 +412,9 @@ export default function InvoiceFormDialog({
           setIssueDate(new Date(inv.issueDate).toISOString().slice(0, 10));
           setDueDate(new Date(inv.dueDate).toISOString().slice(0, 10));
           setStatus(inv.status);
+          setBillingType((inv.billingType as InvoiceBillingType) || 'ONE_TIME');
+          setGenerateDaysBefore(Number(inv.generateDaysBefore ?? 5));
+          setRecurrenceEndDate(inv.recurrenceEndDate ? inv.recurrenceEndDate.slice(0, 10) : '');
           setTemplateEdition(inv.templateEdition);
           setTaxType(inv.taxType);
           if (inv.currency) {
@@ -442,6 +452,7 @@ export default function InvoiceFormDialog({
           }
         } else {
           // CREATE MODE: Reset line items to blank un-prefilled state
+          setStatus('');
           setItems([
             {
               itemName: '',
@@ -629,7 +640,11 @@ export default function InvoiceFormDialog({
         invoiceNumber: invoiceNumber.trim() || undefined,
         issueDate,
         dueDate,
-        status,
+        ...(status ? { status } : {}),
+        billingType,
+        recurrenceEnabled: billingType === 'MONTHLY',
+        generateDaysBefore: billingType === 'MONTHLY' ? Math.max(0, Math.min(60, Number(generateDaysBefore) || 0)) : null,
+        recurrenceEndDate: billingType === 'MONTHLY' && recurrenceEndDate ? recurrenceEndDate : null,
         templateEdition,
         taxType,
         currency: activeCurrency.code,
@@ -1260,18 +1275,22 @@ export default function InvoiceFormDialog({
 
                   {/* Status */}
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-800">Initial Status</label>
+                    <label className="text-xs font-bold text-slate-800">{isEdit ? 'Status' : 'Status (Optional)'}</label>
                     <select
                       value={status}
-                      onChange={(e) => setStatus(e.target.value as InvoiceStatus)}
+                      onChange={(e) => setStatus(e.target.value as InvoiceStatus | '')}
                       className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] shadow-2xs font-semibold"
                     >
-                      <option value="DRAFT">Draft (Internal)</option>
-                      <option value="ISSUED">Issued (Ready to deliver)</option>
-                      <option value="SENT">Sent to Customer</option>
-                      <option value="PAID">Mark as Paid</option>
-                      <option value="CANCELLED">Cancelled</option>
+                      <option value="">{isEdit ? 'No status' : 'No status (default)'}</option>
+                      <option value="PENDING">Pending</option>
+                      <option value="PAID">Paid</option>
+                      {isEdit && status && !['', 'PENDING', 'PAID'].includes(status) && (
+                        <option value={status}>{status.replace(/_/g, ' ')}</option>
+                      )}
                     </select>
+                    <p className="text-[10px] text-slate-400">
+                      {isEdit ? 'Pending/Paid can be updated here.' : 'Leave blank for no status, or choose Pending/Paid.'}
+                    </p>
                   </div>
 
                   {/* GST Tax Mode */}
@@ -1306,16 +1325,62 @@ export default function InvoiceFormDialog({
                       className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] shadow-2xs font-semibold text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                     >
                       {currencies.length > 0 ? (
-                        currencies.map((c) => (
-                          <option key={c.code} value={c.code}>
-                            {c.code} ({c.symbol}) — {c.name}
-                          </option>
-                        ))
+                        <>
+                          {currencies.map((c) => (
+                            <option key={c.code} value={c.code}>
+                              {c.code} ({c.symbol}) - {c.name}
+                            </option>
+                          ))}
+                          {currency && !currencies.some((c) => c.code === currency) && (
+                            <option value={currency}>
+                              {currency} (Disabled in settings)
+                            </option>
+                          )}
+                        </>
                       ) : (
                         <option value={currency}>{currency}</option>
                       )}
                     </select>
                   </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-800">Billing Type</label>
+                    <select
+                      value={billingType}
+                      onChange={(e) => setBillingType(e.target.value as InvoiceBillingType)}
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] shadow-2xs font-semibold"
+                    >
+                      <option value="ONE_TIME">One-time</option>
+                      <option value="MONTHLY">Monthly (Auto-generate)</option>
+                    </select>
+                    <p className="text-[10px] text-slate-400">Use Monthly for recurring service/product billing.</p>
+                  </div>
+
+                  {billingType === 'MONTHLY' && (
+                    <>
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-slate-800">Generate Before (Days)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={60}
+                          value={generateDaysBefore}
+                          onChange={(e) => setGenerateDaysBefore(Math.max(0, Math.min(60, Number(e.target.value) || 0)))}
+                          className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] shadow-2xs font-semibold"
+                        />
+                        <p className="text-[10px] text-slate-400">Example: 5 = generate next month's invoice 5 days before due date.</p>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-xs font-bold text-slate-800">Recurrence End Date (Optional)</label>
+                        <input
+                          type="date"
+                          value={recurrenceEndDate}
+                          onChange={(e) => setRecurrenceEndDate(e.target.value)}
+                          className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] shadow-2xs"
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
 

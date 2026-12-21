@@ -247,6 +247,7 @@ export async function getInvoiceSettingsController(
 ): Promise<void> {
   try {
     const settings = await invoiceService.getInvoiceSettings()
+    res.setHeader('Cache-Control', 'no-store')
     res.status(200).json({
       success: true,
       data: settings,
@@ -273,16 +274,17 @@ export async function getNextInvoiceNumberController(
 }
 
 export async function getSupportedCurrenciesController(
-  _req: AuthenticatedRequest,
+  req: AuthenticatedRequest,
   res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
-    const data = invoiceService.getSupportedCurrencies()
+    const includeDisabled = String(req.query.includeDisabled || '').toLowerCase() === 'true'
+    const data = await invoiceService.getSupportedCurrencies({ includeDisabled })
+    res.setHeader('Cache-Control', 'no-store')
     res.status(200).json({
       success: true,
-      data: data.currencies,
-      defaultCurrency: data.defaultCurrency,
+      data,
     })
   } catch (error) {
     handleError(error, res, next)

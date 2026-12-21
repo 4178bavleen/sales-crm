@@ -116,6 +116,12 @@ export default function InvoicesList() {
             <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Paid
           </span>
         );
+      case 'PENDING':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+            <Clock className="w-3 h-3 text-amber-600" /> Pending
+          </span>
+        );
       case 'PARTIALLY_PAID':
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
@@ -147,10 +153,15 @@ export default function InvoicesList() {
           </span>
         );
       case 'DRAFT':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+            Draft
+          </span>
+        );
       default:
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-            Draft
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-50 text-slate-500 border border-slate-200">
+            �?"
           </span>
         );
     }
@@ -264,11 +275,12 @@ export default function InvoicesList() {
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
           {[
             { id: 'ALL', label: 'All Invoices' },
+            { id: 'PENDING', label: 'Pending' },
+            { id: 'PAID', label: 'Paid' },
             { id: 'DRAFT', label: 'Draft' },
             { id: 'ISSUED', label: 'Issued' },
             { id: 'SENT', label: 'Sent' },
             { id: 'PARTIALLY_PAID', label: 'Partially Paid' },
-            { id: 'PAID', label: 'Paid' },
             { id: 'OVERDUE', label: 'Overdue' },
             { id: 'CANCELLED', label: 'Cancelled' },
           ].map((tab) => (

@@ -194,6 +194,23 @@ export default function InvoiceView() {
     }
   };
 
+  const openReminder = (channel: 'email' | 'whatsapp') => {
+    if (!invoice) return;
+    const due = new Date(invoice.dueDate).toLocaleDateString('en-IN');
+    const amt = formatCurrency(invoice.amountDue || invoice.grandTotal);
+    const name = invoice.customer?.primaryContact?.fullName || invoice.customer?.company?.name || 'Customer';
+    const subject = `Payment Reminder: Invoice ${invoice.invoiceNumber} (Due ${due})`;
+    const message = `Dear ${name},\n\nThis is a friendly reminder for invoice ${invoice.invoiceNumber} due on ${due}.\nOutstanding amount: ${amt}.\n\nPlease arrange payment at your earliest convenience. If already paid, please ignore this reminder.\n\nThank you.`;
+    if (channel === 'email') {
+      setEmailSubject(subject);
+      setEmailMessage(message);
+      setShowEmailModal(true);
+    } else {
+      setWhatsAppMessage(message);
+      setShowWhatsAppModal(true);
+    }
+  };
+
   const formatCurrency = (val: number | string) => {
     return formatInvoiceAmount(val, invoice?.currency || 'INR');
   };
@@ -262,6 +279,27 @@ export default function InvoiceView() {
               <CreditCard className="w-4 h-4" />
               Record Payment
             </button>
+          )}
+
+          {Number(invoice.amountDue) > 0 && (
+            <>
+              <button
+                onClick={() => openReminder('email')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition"
+                title="Send payment reminder by email"
+              >
+                <Mail className="w-4 h-4 text-amber-600" />
+                Reminder (Email)
+              </button>
+              <button
+                onClick={() => openReminder('whatsapp')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition"
+                title="Send payment reminder by WhatsApp"
+              >
+                <MessageSquare className="w-4 h-4 text-amber-600" />
+                Reminder (WhatsApp)
+              </button>
+            </>
           )}
 
           <button

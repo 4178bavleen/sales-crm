@@ -15,9 +15,15 @@ import {
   Upload,
   Trash2,
   Lock,
+  Coins,
 } from 'lucide-react';
-import { fetchInvoiceSettings, updateInvoiceSettings, resolveOrderNotice } from '../../lib/invoices';
-import type { InvoiceTemplateEdition } from '../../types/invoice';
+import {
+  fetchInvoiceSettings,
+  updateInvoiceSettings,
+  fetchInvoiceCurrencies,
+  resolveOrderNotice,
+} from '../../lib/invoices';
+import type { InvoiceTemplateEdition, InvoiceCurrency } from '../../types/invoice';
 import { useSession } from '../../lib/useSession';
 
 export default function InvoiceSettings() {
@@ -86,11 +92,23 @@ export default function InvoiceSettings() {
   const [autoInvoiceOnDealWon, setAutoInvoiceOnDealWon] = useState(true);
   const [autoSyncCashflow, setAutoSyncCashflow] = useState(true);
 
+  const [currencies, setCurrencies] = useState<InvoiceCurrency[]>([]);
+  const [enabledCurrencies, setEnabledCurrencies] = useState<string[]>([]);
+  const [savingCurrencies, setSavingCurrencies] = useState(false);
+  const [currencySavedMsg, setCurrencySavedMsg] = useState<string | null>(null);
+  const [currencyWarning, setCurrencyWarning] = useState<string | null>(null);
+
   useEffect(() => {
     async function load() {
       setLoading(true);
       try {
-        const s = await fetchInvoiceSettings();
+        const [s, currRes] = await Promise.all([
+          fetchInvoiceSettings(),
+          fetchInvoiceCurrencies(true).catch(() => ({ currencies: [], defaultCurrency: 'INR' })),
+        ]);
+        const allCurrencies = currRes?.currencies || [];
+        setCurrencies(allCurrencies);
+
         if (s) {
           setCompanyName(s.companyName || 'Vibrantick Infotech Solutions');
           setCompanyLogo(s.companyLogo || null);
@@ -123,6 +141,18 @@ export default function InvoiceSettings() {
           setOrderNotice(resolveOrderNotice(null, s.defaultTerms, s.companyName));
           setAutoInvoiceOnDealWon(Boolean(s.autoInvoiceOnDealWon));
           setAutoSyncCashflow(Boolean(s.autoSyncCashflow));
+
+          if (Array.isArray(s.enabledCurrencies) && s.enabledCurrencies.length > 0) {
+            setEnabledCurrencies(s.enabledCurrencies);
+          } else {
+            setEnabledCurrencies(
+              allCurrencies.filter((c) => c.enabled !== false).map((c) => c.code)
+            );
+          }
+        } else {
+          setEnabledCurrencies(
+            allCurrencies.filter((c) => c.enabled !== false).map((c) => c.code)
+          );
         }
       } catch (err: any) {
         console.error('[InvoiceSettings] Load error:', err);
@@ -136,6 +166,59 @@ export default function InvoiceSettings() {
 
   const handleOrderNoticeChange = (val: string) => {
     setOrderNotice(val);
+  };
+
+  const persistCurrencies = async (nextCodes: string[], previousCodes: string[]) => {
+    setSavingCurrencies(true);
+    setCurrencySavedMsg(null);
+    setCurrencyWarning(null);
+    try {
+      const updated = await updateInvoiceSettings({ enabledCurrencies: nextCodes });
+      if (Array.isArray(updated?.enabledCurrencies) && updated.enabledCurrencies.length > 0) {
+        setEnabledCurrencies(updated.enabledCurrencies);
+      }
+      setCurrencySavedMsg('Saved');
+      setTimeout(() => setCurrencySavedMsg(null), 2500);
+    } catch (err: any) {
+      console.error('[InvoiceSettings] Currency toggle save error:', err);
+      setEnabledCurrencies(previousCodes);
+      const isUserErr = err?.status && err.status < 500 && err.message && !err.message.includes('500');
+      setCurrencyWarning(isUserErr ? err.message : 'Failed to update enabled currencies. Please try again.');
+    } finally {
+      setSavingCurrencies(false);
+    }
+  };
+
+  const handleToggleCurrency = (code: string) => {
+    if (savingCurrencies) return;
+    setCurrencyWarning(null);
+    const isEnabled = enabledCurrencies.includes(code);
+    if (isEnabled && enabledCurrencies.length <= 1) {
+      setCurrencyWarning('At least one currency must remain enabled.');
+      return;
+    }
+
+    const nextSet = new Set(
+      isEnabled
+        ? enabledCurrencies.filter((c) => c !== code)
+        : [...enabledCurrencies, code]
+    );
+    const nextCodes =
+      currencies.length > 0
+        ? currencies.filter((c) => nextSet.has(c.code)).map((c) => c.code)
+        : Array.from(nextSet);
+
+    const previousCodes = enabledCurrencies;
+    setEnabledCurrencies(nextCodes);
+    void persistCurrencies(nextCodes, previousCodes);
+  };
+
+  const handleEnableAllCurrencies = () => {
+    if (savingCurrencies) return;
+    const allCodes = currencies.map((c) => c.code);
+    const previousCodes = enabledCurrencies;
+    setEnabledCurrencies(allCodes);
+    void persistCurrencies(allCodes, previousCodes);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -172,6 +255,7 @@ export default function InvoiceSettings() {
         brandColor,
         defaultNotes,
         defaultTerms: finalTerms,
+        ...(enabledCurrencies.length > 0 ? { enabledCurrencies } : {}),
         autoInvoiceOnDealWon,
         autoSyncCashflow,
       });
@@ -571,7 +655,106 @@ export default function InvoiceSettings() {
         </div>
       </div>
 
-      {/* 4. Automations & Financial Sync */}
+      {/* 4. Supported Currencies */}
+      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+              <Coins className="w-4 h-4 text-amber-600" />
+              Supported Invoice Currencies
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Only enabled currencies appear on the invoice generation page. Existing invoices retain their currency.
+            </p>
+          </div>
+          <div className="flex items-center gap-2.5">
+            {savingCurrencies && (
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-sky-600">
+                <RotateCw className="w-3 h-3 animate-spin" />
+                Saving...
+              </span>
+            )}
+            {!savingCurrencies && currencySavedMsg && (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {currencySavedMsg}
+              </span>
+            )}
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+              {enabledCurrencies.length} of {currencies.length} enabled
+            </span>
+            {currencies.length > 0 && enabledCurrencies.length < currencies.length && (
+              <button
+                type="button"
+                disabled={savingCurrencies}
+                onClick={handleEnableAllCurrencies}
+                className="text-xs font-semibold text-[#1d61e7] hover:text-[#1853c7] hover:underline disabled:opacity-50"
+              >
+                Enable All
+              </button>
+            )}
+          </div>
+        </div>
+
+        {currencyWarning && (
+          <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+            <span>{currencyWarning}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {currencies.map((curr) => {
+            const isEnabled = enabledCurrencies.includes(curr.code);
+            return (
+              <div
+                key={curr.code}
+                className={`flex items-center justify-between gap-3 p-3.5 rounded-xl border transition ${
+                  isEnabled
+                    ? 'bg-emerald-50/40 border-emerald-200'
+                    : 'bg-slate-50/70 border-slate-200 opacity-75'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-9 h-9 rounded-lg flex items-center justify-center text-xs font-bold flex-shrink-0 ${
+                      isEnabled
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-slate-200 text-slate-500'
+                    }`}
+                  >
+                    {curr.symbol}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-slate-900">{curr.code}</div>
+                    <div className="text-xs text-slate-500 truncate">{curr.name}</div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  disabled={savingCurrencies}
+                  aria-checked={isEnabled}
+                  aria-label={`${isEnabled ? 'Disable' : 'Enable'} ${curr.code} (${curr.name})`}
+                  onClick={() => handleToggleCurrency(curr.code)}
+                  className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-[#1d61e7] focus:ring-offset-1 disabled:opacity-60 ${
+                    isEnabled ? 'bg-emerald-600' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                      isEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 5. Automations & Financial Sync */}
       <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
         <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3">
           <Sparkles className="w-4 h-4 text-amber-500" />

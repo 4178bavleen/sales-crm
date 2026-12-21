@@ -28,6 +28,7 @@ export interface InvoiceCurrency {
   symbol: string
   name: string
   locale: string
+  enabled?: boolean
 }
 
 export const SUPPORTED_INVOICE_CURRENCIES: InvoiceCurrency[] = [
@@ -41,10 +42,78 @@ export const SUPPORTED_INVOICE_CURRENCIES: InvoiceCurrency[] = [
   { code: 'SGD', symbol: 'SG$', name: 'Singapore Dollar', locale: 'en-SG' },
 ]
 
-export function getSupportedCurrencies() {
+const SUPPORTED_CURRENCY_CODES = new Set(SUPPORTED_INVOICE_CURRENCIES.map((c) => c.code))
+
+function resolveEnabledCurrencyCodes(rawCodes?: string[] | null): string[] {
+  if (!Array.isArray(rawCodes) || rawCodes.length === 0) {
+    return SUPPORTED_INVOICE_CURRENCIES.map((c) => c.code)
+  }
+  const normalized = new Set(rawCodes.map((c) => String(c).trim().toUpperCase()))
+  const valid = SUPPORTED_INVOICE_CURRENCIES.filter((c) => normalized.has(c.code)).map((c) => c.code)
+  return valid.length > 0 ? valid : SUPPORTED_INVOICE_CURRENCIES.map((c) => c.code)
+}
+
+function resolveDefaultCurrency(enabledCodes: string[]): string {
+  return enabledCodes.includes('INR') ? 'INR' : enabledCodes[0] || 'INR'
+}
+
+export async function getSupportedCurrencies(options?: { includeDisabled?: boolean }) {
+  const settings = await getInvoiceSettings()
+  const enabledCodes = resolveEnabledCurrencyCodes(settings.enabledCurrencies)
+  const enabledSet = new Set(enabledCodes)
+
+  const allCurrencies = SUPPORTED_INVOICE_CURRENCIES.map((currency) => ({
+    ...currency,
+    enabled: enabledSet.has(currency.code),
+  }))
+
+  const currencies = options?.includeDisabled
+    ? allCurrencies
+    : allCurrencies.filter((currency) => currency.enabled)
+
   return {
-    currencies: SUPPORTED_INVOICE_CURRENCIES,
-    defaultCurrency: 'INR',
+    currencies,
+    defaultCurrency: resolveDefaultCurrency(enabledCodes),
+  }
+}
+
+function addMonths(date: Date, months: number): Date {
+  const d = new Date(date)
+  const day = d.getDate()
+  d.setDate(1)
+  d.setMonth(d.getMonth() + months)
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+  d.setDate(Math.min(day, lastDay))
+  return d
+}
+
+function resolveRecurrence(input: {
+  billingType?: 'ONE_TIME' | 'MONTHLY'
+  recurrenceEnabled?: boolean
+  generateDaysBefore?: number | null
+  recurrenceEndDate?: Date | null
+  issueDate: Date
+  dueDate: Date
+}) {
+  const billingType = input.billingType || 'ONE_TIME'
+  const recurrenceEnabled = billingType === 'MONTHLY' ? (input.recurrenceEnabled ?? true) : false
+  const generateDaysBefore =
+    recurrenceEnabled ? Math.max(0, Math.min(60, Number(input.generateDaysBefore ?? 5))) : null
+
+  let nextGenerateAt: Date | null = null
+  if (recurrenceEnabled) {
+    const nextDueDate = addMonths(new Date(input.dueDate), 1)
+    nextGenerateAt = new Date(nextDueDate)
+    nextGenerateAt.setDate(nextGenerateAt.getDate() - (generateDaysBefore ?? 0))
+    nextGenerateAt.setHours(9, 0, 0, 0)
+  }
+
+  return {
+    billingType,
+    recurrenceEnabled,
+    generateDaysBefore,
+    recurrenceEndDate: input.recurrenceEndDate ?? null,
+    nextGenerateAt,
   }
 }
 
@@ -239,6 +308,7 @@ export async function getInvoiceSettings() {
         defaultNotes: 'Thank you for partnering with Vibrantick Infotech Solutions.',
         defaultTerms:
           '1. Payment is due within 15 days of invoice date.\n2. Please quote the invoice number when making electronic transfer.\n3. All disputes are subject to local jurisdiction.',
+        enabledCurrencies: SUPPORTED_INVOICE_CURRENCIES.map((c) => c.code),
 
         autoInvoiceOnDealWon: true,
         autoSyncCashflow: true,
@@ -254,6 +324,22 @@ export async function getInvoiceSettings() {
  */
 export async function updateInvoiceSettings(input: UpdateInvoiceSettingsInput, userId?: number) {
   const current = await getInvoiceSettings()
+
+  let normalizedEnabledCurrencies: string[] | undefined
+  if (input.enabledCurrencies !== undefined) {
+    const requested = input.enabledCurrencies.map((c) => c.trim().toUpperCase()).filter(Boolean)
+    const invalidCodes = requested.filter((c) => !SUPPORTED_CURRENCY_CODES.has(c))
+    if (invalidCodes.length > 0) {
+      throw new InvoiceServiceError(`Unsupported currency code(s): ${invalidCodes.join(', ')}`, 400)
+    }
+    const requestedSet = new Set(requested)
+    normalizedEnabledCurrencies = SUPPORTED_INVOICE_CURRENCIES
+      .filter((c) => requestedSet.has(c.code))
+      .map((c) => c.code)
+    if (normalizedEnabledCurrencies.length === 0) {
+      throw new InvoiceServiceError('At least one currency must be enabled', 400)
+    }
+  }
 
   const updated = await prisma.invoiceSetting.update({
     where: { id: current.id },
@@ -281,6 +367,7 @@ export async function updateInvoiceSettings(input: UpdateInvoiceSettingsInput, u
       ...(input.brandColor !== undefined ? { brandColor: input.brandColor } : {}),
       ...(input.defaultNotes !== undefined ? { defaultNotes: input.defaultNotes } : {}),
       ...(input.defaultTerms !== undefined ? { defaultTerms: input.defaultTerms } : {}),
+      ...(normalizedEnabledCurrencies !== undefined ? { enabledCurrencies: normalizedEnabledCurrencies } : {}),
       ...(input.autoInvoiceOnDealWon !== undefined ? { autoInvoiceOnDealWon: input.autoInvoiceOnDealWon } : {}),
       ...(input.autoSyncCashflow !== undefined ? { autoSyncCashflow: input.autoSyncCashflow } : {}),
     },
@@ -516,6 +603,19 @@ export async function createInvoice(input: CreateInvoiceInput, userId: number) {
   )
 
   const amountDue = grandTotal
+  const enabledCodes = resolveEnabledCurrencyCodes(settings.enabledCurrencies)
+  const resolvedCurrency = input.currency ? input.currency.trim().toUpperCase() : resolveDefaultCurrency(enabledCodes)
+  if (!enabledCodes.includes(resolvedCurrency)) {
+    throw new InvoiceServiceError(`Currency "${resolvedCurrency}" is currently disabled in invoice settings`, 400)
+  }
+  const recurrence = resolveRecurrence({
+    billingType: input.billingType,
+    recurrenceEnabled: input.recurrenceEnabled,
+    generateDaysBefore: input.generateDaysBefore ?? null,
+    recurrenceEndDate: (input.recurrenceEndDate as Date | null | undefined) ?? null,
+    issueDate: input.issueDate,
+    dueDate: input.dueDate,
+  })
 
   let invoice
   try {
@@ -525,10 +625,15 @@ export async function createInvoice(input: CreateInvoiceInput, userId: number) {
         customerId: input.customerId,
         dealId: input.dealId || null,
         createdById: userId,
-        status: input.status || 'DRAFT',
+        ...(input.status ? { status: input.status } : {}),
+        billingType: recurrence.billingType,
+        recurrenceEnabled: recurrence.recurrenceEnabled,
+        generateDaysBefore: recurrence.generateDaysBefore,
+        recurrenceEndDate: recurrence.recurrenceEndDate,
+        nextGenerateAt: recurrence.nextGenerateAt,
         templateEdition: input.templateEdition || settings.defaultTemplate,
         taxType: input.taxType || 'INTRA_STATE',
-        currency: input.currency || 'INR',
+        currency: resolvedCurrency,
         issueDate: input.issueDate,
         dueDate: input.dueDate,
 
@@ -574,10 +679,15 @@ export async function createInvoice(input: CreateInvoiceInput, userId: number) {
           customerId: input.customerId,
           dealId: input.dealId || null,
           createdById: userId,
-          status: input.status || 'DRAFT',
+          ...(input.status ? { status: input.status } : {}),
+          billingType: recurrence.billingType,
+          recurrenceEnabled: recurrence.recurrenceEnabled,
+          generateDaysBefore: recurrence.generateDaysBefore,
+          recurrenceEndDate: recurrence.recurrenceEndDate,
+          nextGenerateAt: recurrence.nextGenerateAt,
           templateEdition: input.templateEdition || settings.defaultTemplate,
           taxType: input.taxType || 'INTRA_STATE',
-          currency: input.currency || 'INR',
+          currency: resolvedCurrency,
           issueDate: input.issueDate,
           dueDate: input.dueDate,
 
@@ -642,6 +752,11 @@ export async function updateInvoice(id: number, input: UpdateInvoiceInput, userI
   if (input.currency && input.currency !== existing.currency) {
     if (hasPayments) {
       throw new InvoiceServiceError('Cannot change currency on an invoice that has recorded or partial payments', 400)
+    }
+    const settings = await getInvoiceSettings()
+    const enabledCodes = resolveEnabledCurrencyCodes(settings.enabledCurrencies)
+    if (!enabledCodes.includes(input.currency.trim().toUpperCase())) {
+      throw new InvoiceServiceError(`Currency "${input.currency}" is currently disabled in invoice settings`, 400)
     }
   }
 
@@ -717,6 +832,15 @@ export async function updateInvoice(id: number, input: UpdateInvoiceInput, userI
     newStatus = 'PARTIALLY_PAID'
   }
 
+  const recurrence = resolveRecurrence({
+    billingType: (input.billingType as any) ?? (existing as any).billingType,
+    recurrenceEnabled: (input.recurrenceEnabled as any) ?? (existing as any).recurrenceEnabled,
+    generateDaysBefore: (input.generateDaysBefore as any) ?? (existing as any).generateDaysBefore,
+    recurrenceEndDate: ((input.recurrenceEndDate as Date | null | undefined) ?? (existing as any).recurrenceEndDate) as any,
+    issueDate: (input.issueDate as Date | undefined) ?? existing.issueDate,
+    dueDate: (input.dueDate as Date | undefined) ?? existing.dueDate,
+  })
+
   const updated = await prisma.$transaction(async (tx) => {
     if (processedItems) {
       await tx.invoiceItem.deleteMany({
@@ -739,6 +863,11 @@ export async function updateInvoice(id: number, input: UpdateInvoiceInput, userI
         ...(input.issueDate ? { issueDate: input.issueDate } : {}),
         ...(input.dueDate ? { dueDate: input.dueDate } : {}),
         status: newStatus,
+        billingType: recurrence.billingType,
+        recurrenceEnabled: recurrence.recurrenceEnabled,
+        generateDaysBefore: recurrence.generateDaysBefore,
+        recurrenceEndDate: recurrence.recurrenceEndDate,
+        nextGenerateAt: recurrence.nextGenerateAt,
         templateEdition: input.templateEdition || existing.templateEdition,
         taxType,
         ...(input.currency && !hasPayments ? { currency: input.currency } : {}),
@@ -1144,9 +1273,11 @@ export async function generateInvoiceFromDeal(dealId: number, userId: number) {
       issueDate,
       dueDate,
       status: 'ISSUED',
+      billingType: 'ONE_TIME',
+      recurrenceEnabled: false,
       templateEdition: settings.defaultTemplate,
       taxType: 'INTRA_STATE',
-      currency: 'INR',
+      currency: resolveDefaultCurrency(resolveEnabledCurrencyCodes(settings.enabledCurrencies)),
       totalDiscount: 0,
       items,
       notes: `Generated automatically upon winning deal "${deal.name}".`,
@@ -1513,4 +1644,122 @@ Thank you for your business!`
     messageText,
     ...metaApiResult,
   }
+}
+
+/**
+ * Auto-generates monthly recurring invoices for due schedules.
+ * Runs from the long-running server scheduler (not Vercel serverless).
+ */
+export async function processRecurringInvoices(): Promise<{ generated: number }> {
+  const now = new Date()
+  const due = await prisma.invoice.findMany({
+    where: {
+      deletedAt: null,
+      billingType: 'MONTHLY',
+      recurrenceEnabled: true,
+      nextGenerateAt: { lte: now },
+      OR: [{ recurrenceEndDate: null }, { recurrenceEndDate: { gte: now } }],
+    },
+    include: { items: true },
+    orderBy: { nextGenerateAt: 'asc' },
+    take: 50,
+  })
+
+  let generated = 0
+  for (const src of due) {
+    try {
+      const nextIssueDate = addMonths(new Date(src.issueDate), 1)
+      const nextDueDate = addMonths(new Date(src.dueDate), 1)
+      const monthStart = new Date(nextIssueDate.getFullYear(), nextIssueDate.getMonth(), 1)
+      const monthEnd = new Date(nextIssueDate.getFullYear(), nextIssueDate.getMonth() + 1, 0, 23, 59, 59, 999)
+
+      const existing = await prisma.invoice.findFirst({
+        where: {
+          deletedAt: null,
+          recurringSourceInvoiceId: src.id,
+          issueDate: { gte: monthStart, lte: monthEnd },
+        },
+        select: { id: true },
+      })
+
+      const nextSchedule = addMonths(new Date(src.nextGenerateAt || now), 1)
+      const recurrence = resolveRecurrence({
+        billingType: 'MONTHLY',
+        recurrenceEnabled: true,
+        generateDaysBefore: src.generateDaysBefore ?? 5,
+        recurrenceEndDate: src.recurrenceEndDate,
+        issueDate: nextIssueDate,
+        dueDate: nextDueDate,
+      })
+
+      if (existing) {
+        await prisma.invoice.update({
+          where: { id: src.id },
+          data: { lastAutoGeneratedAt: now, nextGenerateAt: recurrence.nextGenerateAt ?? nextSchedule },
+        })
+        continue
+      }
+
+      if (src.recurrenceEndDate && nextIssueDate > src.recurrenceEndDate) {
+        await prisma.invoice.update({
+          where: { id: src.id },
+          data: { recurrenceEnabled: false, nextGenerateAt: null },
+        })
+        continue
+      }
+
+      const invoiceNumber = await getNextInvoiceNumber()
+      await prisma.invoice.create({
+        data: {
+          invoiceNumber,
+          customerId: src.customerId,
+          dealId: src.dealId,
+          createdById: src.createdById,
+          status: 'PENDING',
+          billingType: 'MONTHLY',
+          recurrenceEnabled: true,
+          generateDaysBefore: src.generateDaysBefore ?? 5,
+          recurrenceEndDate: src.recurrenceEndDate,
+          nextGenerateAt: recurrence.nextGenerateAt,
+          recurringSourceInvoiceId: src.id,
+          issueDate: nextIssueDate,
+          dueDate: nextDueDate,
+          currency: src.currency,
+          taxType: src.taxType,
+          templateEdition: src.templateEdition,
+          subtotal: src.subtotal,
+          totalDiscount: src.totalDiscount,
+          taxAmount: src.taxAmount,
+          grandTotal: src.grandTotal,
+          amountPaid: new Prisma.Decimal(0),
+          amountDue: src.grandTotal,
+          notes: src.notes,
+          terms: src.terms,
+          items: {
+            create: src.items.map((i) => ({
+              productServiceId: i.productServiceId,
+              itemName: i.itemName,
+              hsnCode: i.hsnCode,
+              description: i.description,
+              quantity: i.quantity,
+              unitPrice: i.unitPrice,
+              discountPercent: i.discountPercent,
+              taxPercent: i.taxPercent,
+              lineTotal: i.lineTotal,
+            })),
+          },
+        },
+      })
+
+      await prisma.invoice.update({
+        where: { id: src.id },
+        data: { lastAutoGeneratedAt: now, nextGenerateAt: recurrence.nextGenerateAt ?? nextSchedule },
+      })
+      generated += 1
+    } catch (err) {
+      console.error('[InvoiceService] Failed to auto-generate recurring invoice for source', src.id, err)
+    }
+  }
+
+  return { generated }
 }
