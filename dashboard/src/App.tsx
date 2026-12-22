@@ -44,6 +44,7 @@ import FacebookOAuthCallback from "./pages/settings/FacebookOAuthCallback";
 import Login from "./pages/login/Login";
 import NotFound from "./pages/NotFound";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
+import PwaPrompts from "./components/pwa/PwaPrompts";
 import "./App.css";
 
 function HomeRedirect() {
@@ -146,21 +147,24 @@ function AppShell() {
 
 export default function App() {
   return (
-    <Routes>
-      {/* Full-bleed, outside the shell: there is no signed-in user yet. */}
-      <Route path="/login" element={<Login />} />
+    <>
+      <Routes>
+        {/* Full-bleed, outside the shell: there is no signed-in user yet. */}
+        <Route path="/login" element={<Login />} />
 
-      {/* Everything else requires a session. */}
-      <Route
-        path="*"
-        element={
-          <RequireAuth>
-            <NotificationProvider>
-              <AppShell />
-            </NotificationProvider>
-          </RequireAuth>
-        }
-      />
-    </Routes>
+        {/* Everything else requires a session. */}
+        <Route
+          path="*"
+          element={
+            <RequireAuth>
+              <NotificationProvider>
+                <AppShell />
+              </NotificationProvider>
+            </RequireAuth>
+          }
+        />
+      </Routes>
+      <PwaPrompts />
+    </>
   );
 }
