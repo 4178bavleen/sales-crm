@@ -4,11 +4,123 @@ export interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
 }
 
+export type PwaInstallSnapshot = {
+  canInstall: boolean;
+  standalone: boolean;
+  justInstalled: boolean;
+};
+
 type UpdateListener = (registration: ServiceWorkerRegistration) => void;
+type InstallListener = () => void;
 
 const updateListeners = new Set<UpdateListener>();
+const installListeners = new Set<InstallListener>();
+
 let waitingRegistration: ServiceWorkerRegistration | null = null;
-let initialized = false;
+let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
+let standaloneState = isStandaloneMode();
+let justInstalledState = false;
+let snapshotCache: PwaInstallSnapshot = {
+  canInstall: false,
+  standalone: standaloneState,
+  justInstalled: false,
+};
+
+let swInitialized = false;
+let installListenersInitialized = false;
+
+function refreshSnapshot() {
+  const nextCanInstall = Boolean(deferredInstallPrompt) && !standaloneState;
+  if (
+    snapshotCache.canInstall === nextCanInstall &&
+    snapshotCache.standalone === standaloneState &&
+    snapshotCache.justInstalled === justInstalledState
+  ) {
+    return;
+  }
+  snapshotCache = {
+    canInstall: nextCanInstall,
+    standalone: standaloneState,
+    justInstalled: justInstalledState,
+  };
+  for (const listener of installListeners) {
+    listener();
+  }
+}
+
+export function initPwaInstallListeners() {
+  if (installListenersInitialized || typeof window === "undefined") return;
+  installListenersInitialized = true;
+
+  standaloneState = isStandaloneMode();
+  refreshSnapshot();
+
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event as BeforeInstallPromptEvent;
+    justInstalledState = false;
+    refreshSnapshot();
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    standaloneState = true;
+    justInstalledState = true;
+    refreshSnapshot();
+  });
+
+  const mediaQuery = window.matchMedia?.("(display-mode: standalone)");
+  mediaQuery?.addEventListener?.("change", (event) => {
+    standaloneState = event.matches || isStandaloneMode();
+    if (standaloneState) {
+      deferredInstallPrompt = null;
+    }
+    refreshSnapshot();
+  });
+}
+
+// Start listening immediately so beforeinstallprompt is never missed before mount.
+initPwaInstallListeners();
+
+export function getPwaInstallSnapshot(): PwaInstallSnapshot {
+  return snapshotCache;
+}
+
+export function subscribePwaInstall(listener: InstallListener): () => void {
+  initPwaInstallListeners();
+  installListeners.add(listener);
+  return () => {
+    installListeners.delete(listener);
+  };
+}
+
+export async function promptPwaInstall(): Promise<"accepted" | "dismissed" | "unavailable"> {
+  const promptEvent = deferredInstallPrompt;
+  if (!promptEvent) return "unavailable";
+
+  try {
+    await promptEvent.prompt();
+    const choice = await promptEvent.userChoice;
+    deferredInstallPrompt = null;
+    if (choice.outcome === "accepted") {
+      justInstalledState = true;
+    }
+    refreshSnapshot();
+    return choice.outcome;
+  } catch {
+    deferredInstallPrompt = null;
+    refreshSnapshot();
+    return "unavailable";
+  }
+}
+
+export function isAppleMobileDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent;
+  const isIosUa = /iphone|ipad|ipod/i.test(ua);
+  const isIpadOs = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+  return isIosUa || isIpadOs;
+}
 
 export function subscribeSwUpdate(listener: UpdateListener): () => void {
   updateListeners.add(listener);
@@ -43,8 +155,10 @@ export function isStandaloneMode(): boolean {
 }
 
 export function registerServiceWorker() {
-  if (initialized) return;
-  initialized = true;
+  if (swInitialized) return;
+  swInitialized = true;
+
+  initPwaInstallListeners();
 
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
     return;

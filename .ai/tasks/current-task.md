@@ -2,5 +2,5 @@
 
 READY FOR NEW TASK
 
-- **Last completed**: `2026-12-21-invoice-currency-enable-disable.md`
+- **Last completed**: `2026-12-22-remember-me-and-session-sync.md`
 - **Active task**: None

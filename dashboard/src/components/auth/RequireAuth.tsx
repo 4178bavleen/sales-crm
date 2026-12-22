@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { getSession, refreshSession } from "../../lib/auth";
+import { refreshSession } from "../../lib/auth";
+import { useSession } from "../../lib/useSession";
 
 /**
  * Guards the app shell: without a session the user is sent to /login.
@@ -15,20 +16,18 @@ import { getSession, refreshSession } from "../../lib/auth";
  */
 export default function RequireAuth({ children }: { children: ReactNode }) {
   const location = useLocation();
+  const session = useSession();
   // Whether a cached session existed at mount. When there is none there is
   // nothing to verify, so the redirect can happen without any state update.
-  const [hadSession] = useState(() => getSession() !== null);
-  const [ready, setReady] = useState(false);
-  const [authed, setAuthed] = useState(hadSession);
+  const [hadSession] = useState(() => session !== null);
+  const [ready, setReady] = useState(!hadSession);
 
   useEffect(() => {
     if (!hadSession) return;
 
     let cancelled = false;
-    void refreshSession().then(session => {
-      if (cancelled) return;
-      setAuthed(session !== null);
-      setReady(true);
+    void refreshSession().finally(() => {
+      if (!cancelled) setReady(true);
     });
 
     return () => {
@@ -39,7 +38,7 @@ export default function RequireAuth({ children }: { children: ReactNode }) {
   // Avoid flashing the login page while the token is still being verified.
   if (hadSession && !ready) return null;
 
-  if (!authed) {
+  if (!session) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
 

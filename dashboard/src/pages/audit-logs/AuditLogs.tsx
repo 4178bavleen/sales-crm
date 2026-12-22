@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   History,
@@ -14,33 +14,13 @@ import {
   Eye,
 } from "lucide-react";
 import { fetchAuditLogs, getActionBadgeClass, formatAuditSummary, type AuditLogItem } from "../../lib/auditLogs";
-import { getSession } from "../../lib/auth";
+import { useSession } from "../../lib/useSession";
 import AuditLogDetailDialog from "../../components/ui/AuditLogDetailDialog";
 import StatCard from "../../components/ui/StatCard";
 
 export default function AuditLogs() {
-  const session = getSession();
+  const session = useSession();
   const isAdmin = session?.user?.role?.toUpperCase() === "ADMIN";
-
-  if (!isAdmin) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] p-6 text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 mb-4 border border-rose-100">
-          <Shield className="h-8 w-8" />
-        </div>
-        <h2 className="text-xl font-bold text-slate-900 mb-2">Access Denied</h2>
-        <p className="text-sm text-slate-500 max-w-md mb-6">
-          System audit logs and security trails are restricted to Administrators only.
-        </p>
-        <Link
-          to="/"
-          className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition"
-        >
-          Return to Dashboard
-        </Link>
-      </div>
-    );
-  }
 
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
@@ -59,7 +39,7 @@ export default function AuditLogs() {
     users: 0,
   });
 
-  async function loadLogs(pageNum = page, currentLimit = pageSize) {
+  const loadLogs = useCallback(async (pageNum = 1, currentLimit = pageSize) => {
     setLoading(true);
     try {
       const res = await fetchAuditLogs({
@@ -80,11 +60,61 @@ export default function AuditLogs() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [entityFilter, pageSize, searchAction]);
 
   useEffect(() => {
-    loadLogs(1, pageSize);
-  }, [entityFilter]);
+    if (!isAdmin) return;
+    let cancelled = false;
+    void fetchAuditLogs({
+      entityType: entityFilter !== "ALL" ? entityFilter : undefined,
+      action: searchAction.trim() || undefined,
+      page: 1,
+      limit: pageSize,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setLogs(res?.items || []);
+        setPage(res?.pagination?.page || 1);
+        setTotalPages(res?.pagination?.totalPages || 1);
+        setTotalCount(res?.pagination?.total || 0);
+        if (res?.stats) {
+          setStats(res.stats);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.error("Failed to load audit logs:", err);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Keep filter-change auto-reload behavior without re-fetching on every search keystroke.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entityFilter, isAdmin]);
+
+  if (!isAdmin) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] p-6 text-center">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 mb-4 border border-rose-100">
+          <Shield className="h-8 w-8" />
+        </div>
+        <h2 className="text-xl font-bold text-slate-900 mb-2">Access Denied</h2>
+        <p className="text-sm text-slate-500 max-w-md mb-6">
+          System audit logs and security trails are restricted to Administrators only.
+        </p>
+        <Link
+          to="/"
+          className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition"
+        >
+          Return to Dashboard
+        </Link>
+      </div>
+    );
+  }
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();

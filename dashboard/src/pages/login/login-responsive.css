@@ -45,6 +45,10 @@
   .login-form-submit {
     height: 46px;
   }
+  .login-pwa-install {
+    margin-top: 1rem;
+    padding: 0.625rem 0.75rem;
+  }
   .login-form-footer {
     margin-top: 1rem;
     font-size: 11px;
@@ -82,6 +86,10 @@
   .login-form-submit {
     height: 42px;
   }
+  .login-pwa-install {
+    margin-top: 0.625rem;
+    padding: 0.5rem 0.625rem;
+  }
   .login-form-footer {
     margin-top: 0.5rem;
     font-size: 10px;
@@ -118,6 +126,10 @@
   }
   .login-form-submit {
     height: 38px;
+  }
+  .login-pwa-install {
+    margin-top: 0.5rem;
+    padding: 0.4375rem 0.625rem;
   }
   .login-form-footer {
     margin-top: 0.375rem;

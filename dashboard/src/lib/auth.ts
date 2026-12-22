@@ -14,22 +14,26 @@ import { ENDPOINTS } from "./endpoints";
  * `signIn` posts to /auth/login and stores the returned JWT; `signOut` tells
  * the server and clears local state; `getSession` reads the cached snapshot.
  *
- * The session is cached in a module variable so `getSession` returns a stable
- * reference — required by `useSyncExternalStore` (see src/lib/useSession.ts),
- * which lets the topbar re-render as soon as the profile changes the name.
+ * When `remember` is true ("Remember me on this device"), the session persists in
+ * `localStorage` across browser restarts and the user's email is remembered on
+ * this device. When `remember` is false, the session lives only in
+ * `sessionStorage` for the current tab/session and clears on close.
  */
 
 const SESSION_KEY = "salesflow.session";
+const REMEMBERED_EMAIL_KEY = "salesflow.rememberedEmail";
 
-function isBrowser() {
+function hasLocalStorage(): boolean {
   return typeof window !== "undefined" && !!window.localStorage;
 }
 
-function readStored(): AuthSession | null {
-  if (!isBrowser()) return null;
+function hasSessionStorage(): boolean {
+  return typeof window !== "undefined" && !!window.sessionStorage;
+}
+
+function parseSession(raw: string | null): AuthSession | null {
+  if (!raw) return null;
   try {
-    const raw = window.localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
     const parsed = JSON.parse(raw) as AuthSession;
     // Guard against a hand-edited, half-written, or pre-integration value.
     // A session without a token cannot authenticate anything, so it is dropped.
@@ -37,6 +41,40 @@ function readStored(): AuthSession | null {
     return parsed;
   } catch {
     return null;
+  }
+}
+
+function readStored(): AuthSession | null {
+  if (hasSessionStorage()) {
+    const tabSession = parseSession(window.sessionStorage.getItem(SESSION_KEY));
+    if (tabSession) return tabSession;
+  }
+  if (hasLocalStorage()) {
+    return parseSession(window.localStorage.getItem(SESSION_KEY));
+  }
+  return null;
+}
+
+/** Read the email remembered on this device, if the user opted in. */
+export function getRememberedEmail(): string {
+  if (!hasLocalStorage()) return "";
+  try {
+    return window.localStorage.getItem(REMEMBERED_EMAIL_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeRememberedEmail(email: string | null) {
+  if (!hasLocalStorage()) return;
+  try {
+    if (email) {
+      window.localStorage.setItem(REMEMBERED_EMAIL_KEY, email);
+    } else {
+      window.localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+    }
+  } catch {
+    // ignore storage errors
   }
 }
 
@@ -64,13 +102,40 @@ function emit() {
   for (const listener of listeners) listener();
 }
 
+// Keep in-memory session cache aligned when another tab logs in, switches users, or signs out.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key !== SESSION_KEY && event.key !== null) return;
+    cached = readStored();
+    emit();
+  });
+}
+
 /** Persist (or clear) a session and notify subscribers. */
 function writeSession(session: AuthSession | null) {
   cached = session;
-  if (isBrowser()) {
-    if (session) {
-      window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  if (session) {
+    const serialized = JSON.stringify(session);
+    if (session.remember) {
+      if (hasLocalStorage()) {
+        window.localStorage.setItem(SESSION_KEY, serialized);
+      }
+      if (hasSessionStorage()) {
+        window.sessionStorage.removeItem(SESSION_KEY);
+      }
     } else {
+      if (hasSessionStorage()) {
+        window.sessionStorage.setItem(SESSION_KEY, serialized);
+      }
+      if (hasLocalStorage()) {
+        window.localStorage.removeItem(SESSION_KEY);
+      }
+    }
+  } else {
+    if (hasSessionStorage()) {
+      window.sessionStorage.removeItem(SESSION_KEY);
+    }
+    if (hasLocalStorage()) {
       window.localStorage.removeItem(SESSION_KEY);
     }
   }
@@ -166,6 +231,7 @@ export async function signIn(values: LoginFormValues): Promise<SignInResult> {
       signedInAt: new Date().toISOString(),
       remember: values.remember,
     };
+    writeRememberedEmail(values.remember ? data.user.email : null);
     writeSession(session);
     return { ok: true, session };
   } catch (error) {

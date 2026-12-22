@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { ArrowRight, Check, Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
 import type { LoginFormProps } from "../../types/auth";
+import { getRememberedEmail } from "../../lib/auth";
+import LoginPwaInstall from "../pwa/LoginPwaInstall";
 
 export default function LoginForm({ onSubmit, error, pending = false }: LoginFormProps) {
-  const [emailValue, setEmailValue] = useState("");
+  const [emailValue, setEmailValue] = useState(() => getRememberedEmail());
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
@@ -65,7 +67,7 @@ export default function LoginForm({ onSubmit, error, pending = false }: LoginFor
               {remember && <Check className="h-3 w-3 stroke-[3]" />}
             </span>
             <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} className="sr-only" />
-            <span className="text-[14px] text-slate-700 font-normal">Remember me</span>
+            <span className="text-[14px] text-slate-700 font-normal">Remember me on this device</span>
           </label>
         </div>
 
@@ -74,7 +76,9 @@ export default function LoginForm({ onSubmit, error, pending = false }: LoginFor
         </button>
       </form>
 
-      <div className="login-form-footer mt-10 text-center text-[12px] text-slate-400 font-normal">
+      <LoginPwaInstall />
+
+      <div className="login-form-footer mt-8 text-center text-[12px] text-slate-400 font-normal">
         &copy; 2026 Vibrantick Infotech Solutions. All rights reserved.
       </div>
     </div>

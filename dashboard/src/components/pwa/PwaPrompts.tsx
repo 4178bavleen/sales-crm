@@ -1,11 +1,8 @@
 import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { Download, RefreshCw, WifiOff, X } from "lucide-react";
-import {
-  applySwUpdate,
-  isStandaloneMode,
-  subscribeSwUpdate,
-  type BeforeInstallPromptEvent,
-} from "../../lib/pwa";
+import { applySwUpdate, subscribeSwUpdate } from "../../lib/pwa";
+import { usePwaInstall } from "../../lib/usePwaInstall";
 
 const INSTALL_DISMISSED_KEY = "salesflow.pwa.installDismissed";
 
@@ -19,34 +16,22 @@ function readInstallDismissed(): boolean {
 }
 
 export default function PwaPrompts() {
+  const { pathname } = useLocation();
+  const { canInstall, standalone, installing, install } = usePwaInstall();
+
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
-  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [dismissed, setDismissed] = useState(readInstallDismissed);
-  const [standalone, setStandalone] = useState(isStandaloneMode);
   const [updateRegistration, setUpdateRegistration] =
     useState<ServiceWorkerRegistration | null>(null);
-  const [installing, setInstalling] = useState(false);
 
   useEffect(() => {
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => setIsOnline(false);
 
-    const handleBeforeInstall = (event: Event) => {
-      event.preventDefault();
-      setInstallPrompt(event as BeforeInstallPromptEvent);
-    };
-
-    const handleAppInstalled = () => {
-      setInstallPrompt(null);
-      setStandalone(true);
-    };
-
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
-    window.addEventListener("beforeinstallprompt", handleBeforeInstall);
-    window.addEventListener("appinstalled", handleAppInstalled);
 
     const unsubscribeUpdate = subscribeSwUpdate((reg) => {
       setUpdateRegistration(reg);
@@ -55,25 +40,9 @@ export default function PwaPrompts() {
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
-      window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
-      window.removeEventListener("appinstalled", handleAppInstalled);
       unsubscribeUpdate();
     };
   }, []);
-
-  const handleInstallClick = async () => {
-    if (!installPrompt || installing) return;
-    setInstalling(true);
-    try {
-      await installPrompt.prompt();
-      const choice = await installPrompt.userChoice;
-      if (choice.outcome === "accepted") {
-        setInstallPrompt(null);
-      }
-    } finally {
-      setInstalling(false);
-    }
-  };
 
   const handleDismissInstall = () => {
     setDismissed(true);
@@ -84,7 +53,9 @@ export default function PwaPrompts() {
     }
   };
 
-  const showInstall = Boolean(installPrompt) && !dismissed && !standalone;
+  // The login page renders its own inline PWA install card, so avoid duplicating it here.
+  const isLoginRoute = pathname === "/login";
+  const showInstall = canInstall && !dismissed && !standalone && !isLoginRoute;
   const showUpdate = Boolean(updateRegistration);
 
   if (isOnline && !showInstall && !showUpdate) {
@@ -146,7 +117,7 @@ export default function PwaPrompts() {
             <button
               type="button"
               disabled={installing}
-              onClick={handleInstallClick}
+              onClick={() => void install()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#1d61e7] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1853c7] transition cursor-pointer disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
