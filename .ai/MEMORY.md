@@ -44,9 +44,9 @@ Internal Sales CRM & HRMS web application for managing the full sales lifecycle 
 | `backend/src/config/env.ts` | Zod-validated environment variables (`NODE_ENV`, `PORT`, `DATABASE_URL`, `FRONTEND_URL`, `JWT_SECRET`) |
 | `backend/src/config/database.ts` | Shared `PrismaClient` instance using `@prisma/adapter-pg` |
 | `backend/src/common/` | `AsyncLocalStorage` request context (`request-context.ts`), `AppError` (`AppErrors.ts`), error/logger/404 middleware, and `reminder-scheduler.service.ts` |
-| `backend/src/modules/` | Feature modules (27 directories — see Section 4) |
+| `backend/src/modules/` | Feature modules (28 directories — see Section 4) |
 | `backend/prisma/schema.prisma` | Complete PostgreSQL schema (CRM, Finance, HRMS, Calendar, Offer Letters, Salary Slips, Settings, Audit) |
-| `backend/prisma/migrations/` | Versioned SQL migrations (29 migrations as of `20261215173000_add_calendar_events`) |
+| `backend/prisma/migrations/` | Versioned SQL migrations (38 migrations as of `20261223104000_add_employee_avatar_data`) |
 | `backend/prisma/seed/` | Seed scripts (`index.ts`, `role.seed.ts`, `permission.seed.ts`, `admin.seed.ts`, `leadSource.seed.ts`, `pipelineStage.seed.ts`, `target.seed.ts`) |
 | `dashboard/src/App.tsx` | All client routes and `RequireAuth` / `ProtectedRoute` wrappers |
 | `dashboard/src/components/layout/Sidebar.tsx` | Collapsible navigation sections and permission-filtered links |
@@ -61,7 +61,7 @@ Internal Sales CRM & HRMS web application for managing the full sales lifecycle 
 ## 4. Application Modules
 
 Backend modules under `backend/src/modules/`:
-- **Access & Users**: `auth`, `permission`, `users` (`user.routes.ts` + `user-detail.routes.ts`), `audit`
+- **Access & Users**: `auth`, `permission`, `users` (`user.routes.ts` + `user-detail.routes.ts`), `audit`, `security`
 - **Sales & CRM**: `leads`, `contacts`, `customers`, `deals`, `products-services`, `proposals`, `tasks`, `activities`, `meetings`, `targets`, `reports`, `documents`
 - **Finance**: `invoices`, `expenses`
 - **HRMS, Calendar, Offer Letters & Salary Slips**: `attendance`, `leaves`, `calendar`, `employee-documents`, `offer-letters`, `salary-slips`
@@ -82,7 +82,7 @@ Frontend page folders under `dashboard/src/pages/`:
 
 ## 6. Authentication & Authorization Approach
 
-- **Authentication**: `POST /api/v1/auth/login` verifies `bcryptjs` hash and issues a 7-hour JWT (`{ sub: String(user.id) }`) signed with `JWT_SECRET`. `authenticateToken` (`backend/src/modules/auth/auth.middleware.ts`) verifies the `Bearer` token, loads live user/role/permissions via `getUserProfile(userId)`, attaches `req.user`, and sets `actorId` in request context.
+- **Authentication**: `POST /api/v1/auth/login` verifies `bcryptjs` hash (and Cloudflare Turnstile token via `https://challenges.cloudflare.com/turnstile/v0/siteverify` when `SecuritySetting.captchaEnabled` is true) and either issues a 7-hour JWT (`{ sub: String(user.id) }`) signed with `JWT_SECRET` or initiates an `MFA_LOGIN` Email OTP challenge (`EMAIL_OTP` via SMTP) completed at `POST /api/v1/auth/mfa/verify`. `authenticateToken` (`backend/src/modules/auth/auth.middleware.ts`) verifies the `Bearer` token, loads live user/role/permissions via `getUserProfile(userId)`, attaches `req.user`, and sets `actorId` in request context.
 - **Authorization (RBAC)**: Roles (`ADMIN`, `SALES_MANAGER`, `SALES_EMPLOYEE`, `REPORT_VIEWER`) map to `Permission` codes via `RolePermission`.
   - Backend uses `requirePermission(code)` / `requireAnyPermission(...codes)` in `backend/src/modules/permission/permission.middleware.ts`.
   - Several newer modules (`attendance`, `calendar`, `documents`, `employee-documents`, `expenses`, `invoices`, `leaves`, `proposals`, `offer-letters`, `salary-slips`) also run idempotent `ensure*Permissions()` helpers on router load. For HRMS/workspace modules (`attendance`, `calendar`, `leaves`, `employee-documents`, `salary-slips`) using `syncModulePermissions()` (`backend/src/modules/permission/permission.service.ts`), `ADMIN` is always kept in sync while non-`ADMIN` default grants run only when a permission code is newly created so UI permission edits/revocations persist across restarts.

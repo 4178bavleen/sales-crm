@@ -48,6 +48,7 @@ import type {
   SearchTargetResult,
 } from "../../types/search";
 import type { NotificationItem } from "../../types/notification";
+import Avatar from "../ui/Avatar";
 import SalesCrmLogo from "../ui/SalesCrmLogo";
 
 export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
@@ -55,7 +56,6 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
   const session = useSession();
   const userName = session?.user.name ?? "admin";
   const userRole = (session?.user.role ?? "ADMIN").toUpperCase();
-  const avatarLetter = userName.charAt(0).toUpperCase() || "A";
 
   const {
     unreadCount,
@@ -1361,9 +1361,13 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
               }}
               className="flex items-center gap-2.5 rounded-xl p-1 transition hover:bg-slate-50 cursor-pointer"
             >
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-600">
-                {avatarLetter}
-              </div>
+              <Avatar
+                name={userName}
+                seed={session?.user.id ?? 0}
+                src={session?.user.avatarPath}
+                size={36}
+                className="ring-1 ring-slate-200"
+              />
 
               <div className="hidden text-left sm:block">
                 <p className="text-xs font-bold text-slate-900 leading-tight">

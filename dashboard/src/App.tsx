@@ -83,8 +83,8 @@ function AppShell() {
             <Route path="/products" element={<ProtectedRoute permission="products_services.view"><ProductsServices /></ProtectedRoute>} />
             <Route path="/product" element={<ProtectedRoute permission="products_services.view"><ProductsServices /></ProtectedRoute>} />
             <Route path="/services" element={<ProtectedRoute permission="products_services.view"><ProductsServices /></ProtectedRoute>} />
-            <Route path="/follow-ups" element={<ProtectedRoute permission={["leads.view", "tasks.view"]}><FollowUps /></ProtectedRoute>} />
-            <Route path="/daily-calls" element={<ProtectedRoute permission={["tasks.view", "leads.view"]}><DailyCalls /></ProtectedRoute>} />
+            <Route path="/follow-ups" element={<ProtectedRoute permission="follow_ups.view"><FollowUps /></ProtectedRoute>} />
+            <Route path="/daily-calls" element={<ProtectedRoute permission="daily_calls.view"><DailyCalls /></ProtectedRoute>} />
             <Route path="/tasks" element={<ProtectedRoute permission="tasks.view"><Tasks /></ProtectedRoute>} />
             <Route path="/meetings" element={<ProtectedRoute permission="meetings.view"><Meetings /></ProtectedRoute>} />
             <Route path="/targets" element={<ProtectedRoute permission="targets.view"><Targets /></ProtectedRoute>} />

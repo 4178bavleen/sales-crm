@@ -440,6 +440,8 @@ export async function getProposalOptions() {
         name: true,
         type: true,
         description: true,
+        unitPrice: true,
+        currency: true,
       },
       orderBy: { name: 'asc' },
     }),
@@ -457,7 +459,10 @@ export async function getProposalOptions() {
   return {
     customers,
     deals,
-    productsServices,
+    productsServices: productsServices.map((p) => ({
+      ...p,
+      unitPrice: p.unitPrice !== null ? Number(p.unitPrice) : null,
+    })),
     users,
   }
 }

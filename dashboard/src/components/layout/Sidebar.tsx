@@ -37,6 +37,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import { useSession } from "../../lib/useSession";
 import { useNotifications } from "../../context/NotificationContext";
 import { hasPermission } from "../auth/ProtectedRoute";
+import Avatar from "../ui/Avatar";
 
 interface NavItem {
   name: string;
@@ -66,7 +67,7 @@ const navSections: NavSection[] = [
       { name: "Calendar", path: "/calendar", icon: Calendar, permission: ["calendar.view", "tasks.view", "meetings.view"] },
       { name: "Tasks", path: "/tasks", icon: CheckSquare, permission: "tasks.view" },
       { name: "Meetings", path: "/meetings", icon: CalendarDays, permission: "meetings.view" },
-      { name: "Daily Calls", path: "/daily-calls", icon: PhoneCall, permission: ["tasks.view", "leads.view"] },
+      { name: "Daily Calls", path: "/daily-calls", icon: PhoneCall, permission: "daily_calls.view" },
     ],
   },
   {
@@ -74,7 +75,7 @@ const navSections: NavSection[] = [
     title: "SALES",
     items: [
       { name: "Leads", path: "/leads", icon: Users, permission: "leads.view" },
-      { name: "Follow-ups", path: "/follow-ups", icon: CalendarClock, permission: ["leads.view", "tasks.view"] },
+      { name: "Follow-ups", path: "/follow-ups", icon: CalendarClock, permission: "follow_ups.view" },
       { name: "Deals & Pipeline", path: "/deals", icon: GitFork, permission: "deals.view" },
       {
         name: "Products & Services",
@@ -292,15 +293,6 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
   const userName = session?.user.name ?? "Gabriel Deora";
   const userRole = session?.user.role ?? "Admin";
 
-  const initials =
-    userName
-      .split(" ")
-      .map((part) => part[0])
-      .filter(Boolean)
-      .slice(0, 2)
-      .join("")
-      .toUpperCase() || "GD";
-
   const sidebarContent = (
     <>
       {/* Brand Header */}
@@ -434,11 +426,25 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
 
       {/* Bottom Profile Card */}
       <div className="shrink-0 border-t border-slate-800/80 p-3">
-        <div className="flex items-center gap-3 rounded-xl p-2 cursor-default select-none hover:bg-white/[0.04] transition-colors">
+        <NavLink
+          to="/profile"
+          onClick={onMobileClose}
+          className={({ isActive }) =>
+            `flex items-center gap-3 rounded-xl p-2 transition-colors ${
+              isActive
+                ? "bg-white/[0.1]"
+                : "hover:bg-white/[0.06]"
+            }`
+          }
+        >
           {/* Avatar */}
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1d61e7] text-xs font-bold text-white shadow-sm shadow-blue-500/20">
-            {initials}
-          </div>
+          <Avatar
+            name={userName}
+            seed={session?.user.id ?? 0}
+            src={session?.user.avatarPath}
+            size={36}
+            className="ring-1 ring-white/15"
+          />
 
           {/* User Information */}
           <div className="min-w-0 flex-1">
@@ -450,7 +456,7 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
               {userRole}
             </p>
           </div>
-        </div>
+        </NavLink>
       </div>
     </>
   );

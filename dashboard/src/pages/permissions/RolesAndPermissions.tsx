@@ -19,8 +19,10 @@ import {
   Building2,
   FolderGit2,
   CheckSquare,
+  CalendarClock,
   CalendarDays,
   CalendarCheck2,
+  PhoneCall,
   BarChart3,
   Sparkles,
   Plus,
@@ -60,6 +62,9 @@ const CATEGORY_ICONS: Record<string, typeof Shield> = {
   companies: Building2,
   deals: FolderGit2,
   tasks: CheckSquare,
+  follow_ups: CalendarClock,
+  daily_calls: PhoneCall,
+  activities: Activity,
   meetings: CalendarDays,
   calendar: CalendarDays,
   attendance: CalendarCheck2,
@@ -84,7 +89,10 @@ function getActionBadgeStyle(action: string): { bg: string; text: string; border
     case "create":
       return { bg: "bg-emerald-50", text: "text-emerald-700", border: "border-emerald-200" };
     case "view":
+    case "view_own":
       return { bg: "bg-blue-50", text: "text-blue-700", border: "border-blue-200" };
+    case "viewall":
+      return { bg: "bg-sky-50", text: "text-sky-700", border: "border-sky-200" };
     case "edit":
       return { bg: "bg-amber-50", text: "text-amber-700", border: "border-amber-200" };
     case "delete":
@@ -113,6 +121,10 @@ function formatCategoryTitle(category: string): string {
       return "Deals";
     case "tasks":
       return "Tasks";
+    case "follow_ups":
+      return "Follow-ups";
+    case "daily_calls":
+      return "Daily Calls";
     case "meetings":
       return "Meetings";
     case "calendar":
@@ -167,7 +179,11 @@ function formatCategoryDesc(category: string): string {
     case "deals":
       return "Sales opportunities, stages, deal values, and forecasts";
     case "tasks":
-      return "Team action items, reminders, and follow-up activities";
+      return "Team action items, reminders, and task workflows";
+    case "follow_ups":
+      return "Client follow-up scheduling, rescheduling, completion, and activity logs";
+    case "daily_calls":
+      return "Daily outreach call logs, call outcomes, and team call visibility";
     case "meetings":
       return "Client consultations, appointments, and calendar events";
     case "calendar":
@@ -221,6 +237,9 @@ function formatPermissionLabel(code: string, fallbackDesc: string): string {
     companies: "Companies",
     deals: "Deals",
     tasks: "Tasks",
+    follow_ups: "Follow-ups",
+    daily_calls: "Daily Calls",
+    activities: "Activities",
     meetings: "Meetings",
     targets: "Sales Targets",
     reports: "Reports",
@@ -230,6 +249,7 @@ function formatPermissionLabel(code: string, fallbackDesc: string): string {
 
   const actionMap: Record<string, string> = {
     view: "View & Browse",
+    viewall: "View All Team",
     create: "Create New",
     edit: "Edit & Update",
     delete: "Delete & Remove",

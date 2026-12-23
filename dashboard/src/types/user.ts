@@ -30,6 +30,7 @@ export type UserRow = {
   createdAt: string;
   updatedAt: string;
   role: UserRole;
+  employeeProfile?: { avatarPath?: string | null } | null;
 };
 
 export type CreateUserInput = {

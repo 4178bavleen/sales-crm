@@ -155,6 +155,8 @@ export interface ProposalOptions {
     name: string
     type: string
     description?: string | null
+    unitPrice?: number | null
+    currency?: string
   }>
   users: Array<{
     id: number

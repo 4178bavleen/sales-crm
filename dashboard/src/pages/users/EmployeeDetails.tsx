@@ -1,12 +1,14 @@
 ﻿import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Building2, Camera, CreditCard, Eye, EyeOff, FileCheck2, FileText, Loader2, Sparkles, UserPlus, UserRound } from 'lucide-react'
+import { ArrowLeft, Building2, Camera, CreditCard, Eye, EyeOff, FileCheck2, FileText, Loader2, Sparkles, Trash2, UserPlus, UserRound } from 'lucide-react'
 import EmployeeProfileDocumentsTab from '../employee-documents/EmployeeProfileDocumentsTab'
 import type { EmployeeDetailOptions, EmployeeDetailUser, EmployeeProfileDetails } from '../../types/employeeDetail'
-import { createEmployeeWithDetails, fetchEmployeeDetail, fetchEmployeeDetailOptions, saveEmployeeBank, saveEmployeeCompany, saveEmployeePersonal, uploadEmployeeAvatar, uploadEmployeeIdCard } from '../../lib/employeeDetails'
+import { createEmployeeWithDetails, fetchEmployeeDetail, fetchEmployeeDetailOptions, removeEmployeeAvatar, saveEmployeeBank, saveEmployeeCompany, saveEmployeePersonal, uploadEmployeeAvatar, uploadEmployeeIdCard } from '../../lib/employeeDetails'
 import { roleLabel } from '../../lib/users'
 import { fetchRoles } from '../../lib/permissions'
-import { API_URL } from '../../lib/endpoints'
+import { resolveUploadUrl } from '../../lib/endpoints'
+import { getSession, updateSessionUser } from '../../lib/auth'
+import { validateProfilePhotoFile } from '../../lib/profile'
 
 function generateTempPassword(): string {
   const chars = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*'
@@ -64,10 +66,7 @@ function FilePicker({ id, label, action, detail, icon: Icon, accept, onChange }:
 
 
 function fileUrl(path?: string | null) {
-  if (!path) return ''
-  if (/^https?:\/\//.test(path)) return path
-  const base = (API_URL || '').replace(/\/api\/v1\/?$/, '')
-  return `${base}${path.startsWith('/') ? path : `/${path}`}`
+  return resolveUploadUrl(path)
 }
 
 export default function EmployeeDetails() {
@@ -256,7 +255,21 @@ export default function EmployeeDetails() {
   }
 
   const run = async (fn: () => Promise<EmployeeDetailUser>, ok: string) => {
-    try { setSaving(true); setMsg(null); hydrate(await fn()); setMsg({ type: 'success', text: ok }) }
+    try {
+      setSaving(true)
+      setMsg(null)
+      const updated = await fn()
+      hydrate(updated)
+      if (updated.id === getSession()?.user.id) {
+        updateSessionUser({
+          name: updated.name,
+          email: updated.email,
+          phone: updated.phone ?? null,
+          avatarPath: updated.employeeProfile?.avatarPath ?? null,
+        })
+      }
+      setMsg({ type: 'success', text: ok })
+    }
     catch (e: any) { setMsg({ type: 'error', text: e.message || 'Save failed' }) }
     finally { setSaving(false) }
   }
@@ -323,7 +336,19 @@ export default function EmployeeDetails() {
               {saving && <span className="absolute inset-0 flex items-center justify-center rounded-full bg-white/70 text-blue-600"><Loader2 size={20} className="animate-spin" /></span>}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="mb-2 text-sm font-semibold text-slate-900">Profile photo</p>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <p className="text-sm font-semibold text-slate-900">Profile photo</p>
+                {!isCreateMode && personal.avatarPath && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void run(() => removeEmployeeAvatar(userId), 'Profile photo removed')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer disabled:opacity-60"
+                  >
+                    <Trash2 size={12} /> Remove
+                  </button>
+                )}
+              </div>
               <FilePicker
                 id="employee-avatar"
                 label="Image"
@@ -334,8 +359,13 @@ export default function EmployeeDetails() {
                     : (personal.avatarPath ? personal.avatarPath.split('/').pop() || 'Current photo' : 'JPG, PNG or WEBP up to 5 MB')
                 }
                 icon={Camera}
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 onChange={(file) => {
+                  const validationErr = validateProfilePhotoFile(file)
+                  if (validationErr) {
+                    setMsg({ type: 'error', text: validationErr })
+                    return
+                  }
                   if (isCreateMode) {
                     setPendingAvatarFile(file)
                     setPendingAvatarPreview(URL.createObjectURL(file))

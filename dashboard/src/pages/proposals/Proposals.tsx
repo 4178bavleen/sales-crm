@@ -316,6 +316,9 @@ export default function Proposals() {
           if (prod.description && !current.description) {
             current.description = prod.description
           }
+          if (prod.unitPrice !== null && prod.unitPrice !== undefined) {
+            current.unitPrice = Number(prod.unitPrice)
+          }
         }
       }
 

@@ -194,6 +194,7 @@ export async function getUsers(input: ListUsersInput) {
         createdAt: true,
         updatedAt: true,
         role: { select: { id: true, name: true } },
+        employeeProfile: { select: { avatarPath: true } },
         phones: employeePhoneSelect,
       },
     }),
@@ -224,6 +225,7 @@ export async function getUserById(id: number) {
       createdAt: true,
       updatedAt: true,
       role: { select: { id: true, name: true } },
+      employeeProfile: { select: { avatarPath: true } },
       phones: employeePhoneSelect,
     },
   })
@@ -383,6 +385,7 @@ export async function deleteUser(id: number, actorId: number) {
       tx.hrDepartment.updateMany({ where: { headUserId: id }, data: { headUserId: null } }),
       tx.employeeProfile.updateMany({ where: { managerId: id }, data: { managerId: null } }),
       tx.leaveRequest.updateMany({ where: { approvedById: id }, data: { approvedById: null } }),
+      tx.leaveRequest.updateMany({ where: { handoverEmployeeId: id }, data: { handoverEmployeeId: null } }),
       tx.customer.updateMany({ where: { ownerId: id }, data: { ownerId: null } }),
       tx.lead.updateMany({ where: { ownerId: id }, data: { ownerId: null } }),
       tx.task.updateMany({ where: { completedById: id }, data: { completedById: null } }),

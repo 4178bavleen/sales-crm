@@ -72,7 +72,15 @@ export async function listAuditLogs(query: {
     } else if (et === 'EXPENSE' || et === 'FINANCIAL_TRANSACTION') {
       where.entityType = { in: ['FINANCIAL_TRANSACTION', 'EXPENSE'] }
     } else if (et === 'SETTINGS') {
-      where.entityType = { in: ['INVOICESETTING', 'WHATSAPP_SETTING', 'EMAIL_SETTING', 'FACEBOOK_SETTING'] }
+      where.entityType = {
+        in: [
+          'INVOICESETTING',
+          'WHATSAPP_SETTING',
+          'EMAIL_SETTING',
+          'FACEBOOK_SETTING',
+          'SECURITY_SETTING',
+        ],
+      }
     } else {
       where.entityType = {
         equals: query.entityType.trim(),

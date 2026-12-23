@@ -109,6 +109,27 @@ export async function previewMyLeaveController(
 }
 
 /**
+ * GET /api/v1/leaves/handover-options
+ */
+export async function getHandoverOptionsController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const userId = req.user!.id
+    const employees = await leaveService.getHandoverEmployeeOptions(userId)
+
+    res.status(200).json({
+      success: true,
+      data: { employees },
+    })
+  } catch (error) {
+    handleError(error, res, next)
+  }
+}
+
+/**
  * POST /api/v1/leaves/my
  */
 export async function applyLeaveController(

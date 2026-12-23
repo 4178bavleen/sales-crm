@@ -342,3 +342,62 @@ export async function sendNotificationEmail(params: {
     console.error('[EmailService] Failed to send email alert:', err.message || err)
   }
 }
+
+/**
+ * Sends a 6-digit login MFA verification OTP to the user's email address.
+ * Throws EmailServiceError if SMTP is not configured/enabled or delivery fails.
+ */
+export async function sendMfaOtpEmail(params: {
+  toEmail: string
+  toName: string
+  code: string
+  expiryMinutes: number
+}): Promise<void> {
+  const { settings, transporter } = await createTransporter()
+
+  if (!settings.isEnabled) {
+    throw new EmailServiceError(
+      'Email (SMTP) is disabled. Please enable Email Alerts in System Settings to send login verification codes.',
+      400,
+    )
+  }
+
+  const fromSender = `"${settings.fromName || 'Sales CRM'}" <${settings.fromEmail || settings.smtpUser || 'noreply@crm.local'}>`
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;">
+      <div style="border-bottom: 1px solid #f1f5f9; padding-bottom: 16px; margin-bottom: 20px;">
+        <h2 style="color: #0f172a; margin: 0; font-size: 20px;">Login Verification Code</h2>
+        <p style="color: #64748b; margin: 4px 0 0; font-size: 13px;">Sales CRM Multi-Factor Authentication</p>
+      </div>
+      <p style="color: #334155; font-size: 14px; line-height: 1.6;">
+        Hello <strong>${params.toName}</strong>, use the verification code below to complete your sign-in:
+      </p>
+      <div style="margin: 22px 0; padding: 18px; text-align: center; border-radius: 10px; background-color: #f8fafc; border: 1px solid #cbd5e1;">
+        <span style="font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 30px; font-weight: 700; letter-spacing: 8px; color: #1d4ed8;">
+          ${params.code}
+        </span>
+      </div>
+      <p style="color: #475569; font-size: 13px; line-height: 1.5;">
+        This code expires in <strong>${params.expiryMinutes} minutes</strong>. Do not share this code with anyone.
+      </p>
+      <p style="color: #94a3b8; font-size: 12px; margin-top: 24px; border-top: 1px solid #f1f5f9; padding-top: 12px;">
+        If you did not attempt to sign in, please contact your administrator immediately.
+      </p>
+    </div>
+  `
+
+  try {
+    await transporter.sendMail({
+      from: fromSender,
+      to: params.toEmail,
+      subject: `Your Sales CRM login verification code: ${params.code}`,
+      text: `Hello ${params.toName},\n\nYour Sales CRM verification code is: ${params.code}\nThis code expires in ${params.expiryMinutes} minutes.`,
+      html,
+    })
+  } catch (err: any) {
+    throw new EmailServiceError(
+      `Failed to send verification code email: ${err?.message || 'SMTP error'}`,
+      502,
+    )
+  }
+}

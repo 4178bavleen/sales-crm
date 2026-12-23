@@ -42,6 +42,7 @@ import { getSession } from "../../lib/auth";
 import { fetchRoles, type RoleItem } from "../../lib/permissions";
 import TableSettings, { type TableSettingsColumn } from "../../components/ui/TableSettings";
 import StatCard from "../../components/ui/StatCard";
+import Avatar from "../../components/ui/Avatar";
 
 const userColumnOptions: TableSettingsColumn[] = [
   { key: "member", label: "Employee" },
@@ -353,21 +354,6 @@ export default function UsersPage() {
     Boolean(filters.search.trim()) ||
     filters.role !== "ALL" ||
     filters.status !== "ALL";
-
-  // Consistent avatar palette
-  const avatarColors = [
-    "bg-blue-600 text-white",
-    "bg-indigo-600 text-white",
-    "bg-violet-600 text-white",
-    "bg-emerald-600 text-white",
-    "bg-amber-600 text-white",
-    "bg-rose-600 text-white",
-    "bg-sky-600 text-white",
-  ];
-
-  function getAvatarClass(id: number): string {
-    return avatarColors[id % avatarColors.length];
-  }
 
   // Non-admin restricted access view
   if (forbidden) {
@@ -897,20 +883,29 @@ export default function UsersPage() {
                       {/* User Info */}
                       {!hiddenColumns.includes("member") && (
                         <td className="px-4 py-3">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-xs font-semibold text-slate-900 group-hover:text-blue-600 transition">
-                                {user.name}
-                              </span>
-                              {isSelf && (
-                                <span className="rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[9px] font-semibold text-slate-600 uppercase tracking-wide">
-                                  You
+                          <div className="flex items-center gap-3 min-w-0">
+                            <Avatar
+                              name={user.name}
+                              seed={user.id}
+                              src={user.employeeProfile?.avatarPath}
+                              size={34}
+                              className="ring-1 ring-slate-200"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-semibold text-slate-900 group-hover:text-blue-600 transition">
+                                  {user.name}
                                 </span>
-                              )}
+                                {isSelf && (
+                                  <span className="rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[9px] font-semibold text-slate-600 uppercase tracking-wide">
+                                    You
+                                  </span>
+                                )}
+                              </div>
+                              <span className="truncate text-[11px] font-medium text-slate-600 block mt-0.5">
+                                {user.email}
+                              </span>
                             </div>
-                            <span className="truncate text-[11px] font-medium text-slate-600 block mt-0.5">
-                              {user.email}
-                            </span>
                           </div>
                         </td>
                       )}
@@ -998,13 +993,13 @@ export default function UsersPage() {
                     {/* Header: Avatar, Info, Status */}
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3">
-                        <div
-                          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl font-bold text-sm shadow-sm ${getAvatarClass(
-                            user.id,
-                          )}`}
-                        >
-                          {user.name.slice(0, 2).toUpperCase()}
-                        </div>
+                        <Avatar
+                          name={user.name}
+                          seed={user.id}
+                          src={user.employeeProfile?.avatarPath}
+                          size={44}
+                          className="ring-1 ring-slate-200 shadow-sm"
+                        />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <h4 className="text-sm font-bold text-slate-900 truncate">

@@ -9,6 +9,8 @@ export interface ProductService {
   name: string;
   description: string | null;
   hsnCode?: string | null;
+  unitPrice?: number | null;
+  currency?: string;
   type: ProductServiceType;
   isActive: boolean;
   createdAt: string;
@@ -41,6 +43,8 @@ export interface CreateProductServicePayload {
   name: string;
   description?: string | null;
   hsnCode?: string | null;
+  unitPrice?: number | null;
+  currency?: string;
   type?: ProductServiceType;
   isActive?: boolean;
 }
@@ -49,6 +53,8 @@ export interface UpdateProductServicePayload {
   name?: string;
   description?: string | null;
   hsnCode?: string | null;
+  unitPrice?: number | null;
+  currency?: string;
   type?: ProductServiceType;
   isActive?: boolean;
 }

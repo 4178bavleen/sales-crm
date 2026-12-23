@@ -4,6 +4,15 @@ export const createProductServiceSchema = z.object({
   name: z.string().trim().min(2).max(200),
   description: z.string().trim().max(5000).nullable().optional(),
   hsnCode: z.string().trim().max(50).nullable().optional(),
+  unitPrice: z.coerce.number().min(0).max(999999999999.99).nullable().optional(),
+  currency: z
+    .string()
+    .trim()
+    .min(3)
+    .max(10)
+    .transform((v) => v.toUpperCase())
+    .optional()
+    .default('INR'),
   type: z.enum(['PRODUCT', 'SERVICE']).default('PRODUCT'),
   isActive: z.boolean().optional().default(true),
 })
@@ -12,6 +21,14 @@ export const updateProductServiceSchema = z.object({
   name: z.string().trim().min(2).max(200).optional(),
   description: z.string().trim().max(5000).nullable().optional(),
   hsnCode: z.string().trim().max(50).nullable().optional(),
+  unitPrice: z.coerce.number().min(0).max(999999999999.99).nullable().optional(),
+  currency: z
+    .string()
+    .trim()
+    .min(3)
+    .max(10)
+    .transform((v) => v.toUpperCase())
+    .optional(),
   type: z.enum(['PRODUCT', 'SERVICE']).optional(),
   isActive: z.boolean().optional(),
 }).refine(

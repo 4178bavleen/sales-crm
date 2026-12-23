@@ -78,9 +78,7 @@ export async function listTasksController(
     const query = req.query;
 
     const userId = Number(req.user?.id);
-    const role = (req.user?.role ?? '').toUpperCase();
-    const canViewAllTasks = role === 'ADMIN' || role === 'SALES_MANAGER';
-    const isAdmin = canViewAllTasks;
+    const isAdmin = canViewAllTasks(req);
 
     if (!userId || !Number.isSafeInteger(userId)) {
       res.status(401).json({
@@ -141,7 +139,11 @@ export async function listTasksController(
 
 function canViewAllTasks(req: AuthenticatedRequest): boolean {
   const role = (req.user?.role ?? '').toUpperCase()
-  return role === 'ADMIN' || role === 'SALES_MANAGER'
+  if (role === 'ADMIN') return true
+  if (req.baseUrl.includes('/follow-ups')) {
+    return Boolean(req.user?.permissions?.includes('follow_ups.viewAll'))
+  }
+  return role === 'SALES_MANAGER'
 }
 
 function assertTaskAccess(req: AuthenticatedRequest, task: { assignedToId: number; createdById: number }) {
@@ -297,9 +299,7 @@ export async function getFollowUpStatsController(
 ) {
   try {
     const userId = Number(req.user?.id);
-    const role = (req.user?.role ?? '').toUpperCase();
-    const canViewAllTasks = role === 'ADMIN' || role === 'SALES_MANAGER';
-    const isAdmin = canViewAllTasks;
+    const isAdmin = canViewAllTasks(req);
 
     if (!userId || !Number.isSafeInteger(userId)) {
       res.status(401).json({

@@ -39,13 +39,18 @@ const BASE = (() => {
  */
 export const ENDPOINTS = {
   auth: {
+    loginConfig: "/auth/login-config",
     login: "/auth/login",
+    mfaVerify: "/auth/mfa/verify",
+    mfaResend: "/auth/mfa/resend",
     me: "/auth/me",
+    avatar: "/auth/me/avatar",
     logout: "/auth/logout",
   },
   /** Current user's own profile (no admin needed). */
   profile: {
     me: "/auth/me",
+    avatar: "/auth/me/avatar",
   },
   /** Admin-only user management. */
   users: {
@@ -81,6 +86,24 @@ export const ENDPOINTS = {
     list: "/activities",
     byId: (id: number) => `/activities/${id}`,
     create: "/activities",
+  },
+
+  followUps: {
+    list: "/follow-ups",
+    stats: "/follow-ups/stats",
+    options: "/follow-ups/options",
+    byId: (id: number) => `/follow-ups/${id}`,
+    create: "/follow-ups",
+    update: (id: number) => `/follow-ups/${id}`,
+    updateStatus: (id: number) => `/follow-ups/${id}/status`,
+    logActivity: "/follow-ups/activities",
+    delete: (id: number) => `/follow-ups/${id}`,
+  },
+
+  dailyCalls: {
+    list: "/daily-calls",
+    options: "/daily-calls/options",
+    create: "/daily-calls",
   },
 
   deals: {
@@ -202,6 +225,7 @@ export const ENDPOINTS = {
     facebookOAuthUrl: "/settings/facebook/oauth/url",
     facebookOAuthExchange: "/settings/facebook/oauth/exchange",
     facebookOAuthSelectPage: "/settings/facebook/oauth/select-page",
+    security: "/settings/security",
   },
 
   expenses: {
@@ -319,5 +343,19 @@ export const ENDPOINTS = {
 
 /** Join the base URL with a path into an absolute request URL. */
 export function apiUrl(path: string): string {
-  return `${BASE}${path}`;
+  return `${BASE}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+/** Resolve an uploaded file path (e.g. /uploads/...) against the backend origin. */
+export function resolveUploadUrl(path?: string | null): string {
+  if (!path) return "";
+  if (/^(https?:\/\/|data:|blob:)/.test(path)) return path;
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  try {
+    const parsed = new URL(BASE);
+    return `${parsed.origin}${normalizedPath}`;
+  } catch {
+    const originBase = RAW_BASE.replace(/\/api\/v1\/?$/, "");
+    return `${originBase}${normalizedPath}`;
+  }
 }

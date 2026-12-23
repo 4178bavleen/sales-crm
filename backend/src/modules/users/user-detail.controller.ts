@@ -1,4 +1,4 @@
-﻿import type { NextFunction, Response } from 'express'
+﻿import type { NextFunction, Request, Response } from 'express'
 import multer from 'multer'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,6 +9,7 @@ import {
   createEmployeeWithDetails,
   getUserDetail,
   getUserDetailOptions,
+  removeEmployeeAvatar,
   updateBankDetails,
   updateCompanyDetails,
   updateEmployeeAvatar,
@@ -27,7 +28,24 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
 })
-export const uploadEmployeeFile = upload.single('file')
+const rawUploadEmployeeFile = upload.single('file')
+export function uploadEmployeeFile(req: Request, res: Response, next: NextFunction) {
+  rawUploadEmployeeFile(req, res, (err: unknown) => {
+    if (err instanceof multer.MulterError) {
+      const message =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? 'File must be 5 MB or smaller.'
+          : err.message
+      res.status(400).json({ success: false, message })
+      return
+    }
+    if (err) {
+      next(err)
+      return
+    }
+    next()
+  })
+}
 
 function handleError(error: unknown, res: Response, next: NextFunction) {
   if (error instanceof ZodError) {
@@ -109,9 +127,16 @@ export async function uploadEmployeeAvatarHandler(req: AuthenticatedRequest, res
   try {
     const id = userDetailIdSchema.parse(req.params.id)
     if (!req.file) { res.status(400).json({ success: false, message: 'File required' }); return }
-    const filePath = saveFile('employee-avatars', id, req.file)
-    const user = await updateEmployeeAvatar(id, filePath)
+    const user = await updateEmployeeAvatar(id, req.file)
     res.status(200).json({ success: true, message: 'Image uploaded', data: { user } })
+  } catch (e) { handleError(e, res, next) }
+}
+
+export async function removeEmployeeAvatarHandler(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  try {
+    const id = userDetailIdSchema.parse(req.params.id)
+    const user = await removeEmployeeAvatar(id)
+    res.status(200).json({ success: true, message: 'Profile photo removed', data: { user } })
   } catch (e) { handleError(e, res, next) }
 }
 

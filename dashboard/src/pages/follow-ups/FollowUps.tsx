@@ -42,6 +42,7 @@ import LogActivityModal from "./LogActivityModal";
 import FollowUpDetailDialog from "./FollowUpDetailDialog";
 import DataTable, { TablePagination } from "../../components/ui/DataTable";
 import StatCard from "../../components/ui/StatCard";
+import { hasPermission } from "../../components/auth/ProtectedRoute";
 import { request, ApiError } from "../../lib/api";
 import { ENDPOINTS } from "../../lib/endpoints";
 import { getSession } from "../../lib/auth";
@@ -84,8 +85,11 @@ function mapApiFollowUp(item: any): FollowUp {
 export default function FollowUps() {
   const session = useSession();
   const currentUser = session?.user;
-  const userRole = currentUser?.role?.toUpperCase();
-  const isAdmin = userRole === "ADMIN" || userRole === "SALES_MANAGER";
+  const canViewAll = hasPermission("follow_ups.viewAll");
+  const canCreate = hasPermission("follow_ups.create");
+  const canEdit = hasPermission("follow_ups.edit");
+  const canDelete = hasPermission("follow_ups.delete");
+  const canLogActivity = canEdit || canCreate;
 
   const [followUps, setFollowUps] = useState<FollowUp[]>([]);
   const [stats, setStats] = useState<FollowUpStats>({
@@ -140,8 +144,8 @@ export default function FollowUps() {
 
       // 2. Fetch both stats and list in parallel
       const [statsRes, listRes] = await Promise.all([
-        request<any>(ENDPOINTS.tasks.followUpStats, { token }).catch(() => null),
-        request<any>(`${ENDPOINTS.tasks.list}?${queryParams.toString()}`, { token }),
+        request<any>(ENDPOINTS.followUps.stats, { token }).catch(() => null),
+        request<any>(`${ENDPOINTS.followUps.list}?${queryParams.toString()}`, { token }),
       ]);
 
       const s = statsRes?.data ?? statsRes;
@@ -165,20 +169,20 @@ export default function FollowUps() {
   // Fetch form options
   useEffect(() => {
     const token = getSession()?.token;
-    if (!token) return;
+    if (!token || (!canViewAll && !canCreate && !canEdit)) return;
 
     request<{
       users?: { id: number; name: string }[];
       leads?: { id: number; contactName: string; companyName?: string | null }[];
       deals?: { id: number; name: string }[];
-    }>(ENDPOINTS.tasks.options, { token })
+    }>(ENDPOINTS.followUps.options, { token })
       .then(res => {
         if (res.users) setUsers(res.users);
         if (res.leads) setLeads(res.leads);
         if (res.deals) setDeals(res.deals);
       })
       .catch(() => {});
-  }, []);
+  }, [canViewAll, canCreate, canEdit]);
 
   // Compute live counts from items currently in state
   const computedStats = useMemo(() => {
@@ -275,9 +279,9 @@ export default function FollowUps() {
   // Add Follow-up Handler
   async function handleCreateFollowUp(values: FollowUpFormValues) {
     const token = getSession()?.token;
-    if (!token) return;
+    if (!token || !canCreate) return;
 
-    await request(ENDPOINTS.tasks.create, {
+    await request(ENDPOINTS.followUps.create, {
       method: "POST",
       token,
       body: {
@@ -298,9 +302,9 @@ export default function FollowUps() {
   // Reschedule Handler
   async function handleReschedule(id: number, newDueAt: string, reason?: string) {
     const token = getSession()?.token;
-    if (!token) return;
+    if (!token || !canEdit) return;
 
-    await request(ENDPOINTS.tasks.update(id), {
+    await request(ENDPOINTS.followUps.update(id), {
       method: "PATCH",
       token,
       body: {
@@ -324,11 +328,11 @@ export default function FollowUps() {
   // Complete Follow-up Handler
   async function handleComplete(id: number, completionNote: string, logActivityAlso: boolean) {
     const token = getSession()?.token;
-    if (!token) return;
+    if (!token || !canEdit) return;
 
     const taskToComplete = followUps.find(t => t.id === id);
 
-    await request(ENDPOINTS.tasks.updateStatus(id), {
+    await request(ENDPOINTS.followUps.updateStatus(id), {
       method: "PATCH",
       token,
       body: {
@@ -347,10 +351,10 @@ export default function FollowUps() {
   // Quick Toggle Complete Checkbox
   async function handleQuickToggle(task: FollowUp) {
     const token = getSession()?.token;
-    if (!token) return;
+    if (!token || !canEdit) return;
 
     const nextStatus = task.status === "COMPLETED" ? "OPEN" : "COMPLETED";
-    await request(ENDPOINTS.tasks.updateStatus(task.id), {
+    await request(ENDPOINTS.followUps.updateStatus(task.id), {
       method: "PATCH",
       token,
       body: { status: nextStatus },
@@ -362,9 +366,9 @@ export default function FollowUps() {
   // Log Activity Handler
   async function handleLogActivity(values: LogActivityValues) {
     const token = getSession()?.token;
-    if (!token) return;
+    if (!token || !canLogActivity) return;
 
-    await request(ENDPOINTS.activities.create, {
+    await request(ENDPOINTS.followUps.logActivity, {
       method: "POST",
       token,
       body: {
@@ -380,8 +384,8 @@ export default function FollowUps() {
       },
     });
 
-    if (values.taskId && values.markTaskCompleted) {
-      await request(ENDPOINTS.tasks.updateStatus(values.taskId), {
+    if (values.taskId && values.markTaskCompleted && canEdit) {
+      await request(ENDPOINTS.followUps.updateStatus(values.taskId), {
         method: "PATCH",
         token,
         body: { status: "COMPLETED", completionNote: values.outcome || "Activity logged" },
@@ -394,12 +398,12 @@ export default function FollowUps() {
   // Delete Follow-up
   async function handleDelete(id: number) {
     const token = getSession()?.token;
-    if (!token) return;
+    if (!token || !canDelete) return;
 
     if (!window.confirm("Are you sure you want to delete this follow-up?")) return;
 
     try {
-      await request(ENDPOINTS.tasks.delete(id), {
+      await request(ENDPOINTS.followUps.delete(id), {
         method: "DELETE",
         token,
       });
@@ -430,7 +434,8 @@ export default function FollowUps() {
   }
 
   // Table Columns
-  const tableColumns = useMemo(() => [
+  const tableColumns = useMemo(() => {
+    const cols = [
     {
       key: "statusCheck",
       header: "",
@@ -438,15 +443,26 @@ export default function FollowUps() {
       cell: (f: FollowUp) => (
         <button
           type="button"
+          disabled={!canEdit}
           onClick={e => {
             e.stopPropagation();
-            handleQuickToggle(f);
+            if (canEdit) handleQuickToggle(f);
           }}
-          title={f.status === "COMPLETED" ? "Mark as Open" : "Mark as Completed"}
-          className={`flex h-5 w-5 items-center justify-center rounded border transition cursor-pointer ${
+          title={
+            !canEdit
+              ? "View only"
+              : f.status === "COMPLETED"
+                ? "Mark as Open"
+                : "Mark as Completed"
+          }
+          className={`flex h-5 w-5 items-center justify-center rounded border transition ${
+            canEdit ? "cursor-pointer" : "cursor-default opacity-70"
+          } ${
             f.status === "COMPLETED"
               ? "border-emerald-500 bg-emerald-500 text-white"
-              : "border-slate-300 hover:border-emerald-500 hover:bg-emerald-50"
+              : canEdit
+                ? "border-slate-300 hover:border-emerald-500 hover:bg-emerald-50"
+                : "border-slate-200 bg-slate-50"
           }`}
         >
           {f.status === "COMPLETED" && <Check size={12} strokeWidth={3} />}
@@ -556,50 +572,62 @@ export default function FollowUps() {
         </span>
       ),
     },
-    {
-      key: "actions",
-      header: "Actions",
-      className: "text-right whitespace-nowrap",
-      cell: (f: FollowUp) => (
-        <div className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
-          <button
-            type="button"
-            onClick={() => setReschedulingTask(f)}
-            title="Reschedule"
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 hover:bg-amber-50 hover:text-amber-700 transition cursor-pointer"
-          >
-            <CalendarClock size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setLoggingActivityTask(f)}
-            title="Log Activity"
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 hover:bg-blue-50 hover:text-[#1d61e7] transition cursor-pointer"
-          >
-            <ActivityIcon size={14} />
-          </button>
-          {f.status !== "COMPLETED" && (
-            <button
-              type="button"
-              onClick={() => setCompletingTask(f)}
-              title="Complete Follow-up"
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 transition cursor-pointer"
-            >
-              <CheckCircle2 size={14} />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => handleDelete(f.id)}
-            title="Delete"
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
-          >
-            <Trash2 size={14} />
-          </button>
-        </div>
-      ),
-    },
-  ], [followUps]);
+    ...(canEdit || canLogActivity || canDelete
+      ? [
+          {
+            key: "actions",
+            header: "Actions",
+            className: "text-right whitespace-nowrap",
+            cell: (f: FollowUp) => (
+              <div className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => setReschedulingTask(f)}
+                    title="Reschedule"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 hover:bg-amber-50 hover:text-amber-700 transition cursor-pointer"
+                  >
+                    <CalendarClock size={14} />
+                  </button>
+                )}
+                {canLogActivity && (
+                  <button
+                    type="button"
+                    onClick={() => setLoggingActivityTask(f)}
+                    title="Log Activity"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 hover:bg-blue-50 hover:text-[#1d61e7] transition cursor-pointer"
+                  >
+                    <ActivityIcon size={14} />
+                  </button>
+                )}
+                {canEdit && f.status !== "COMPLETED" && (
+                  <button
+                    type="button"
+                    onClick={() => setCompletingTask(f)}
+                    title="Complete Follow-up"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 transition cursor-pointer"
+                  >
+                    <CheckCircle2 size={14} />
+                  </button>
+                )}
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(f.id)}
+                    title="Delete"
+                    className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </div>
+            ),
+          },
+        ]
+      : []),
+  ];
+    return cols;
+  }, [followUps, canEdit, canLogActivity, canDelete]);
 
   return (
     <div className="space-y-5">
@@ -634,23 +662,27 @@ export default function FollowUps() {
             <span className="hidden sm:inline">Export</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setShowGlobalLogActivity(true)}
-            className="flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-xs transition cursor-pointer"
-          >
-            <ActivityIcon size={14} className="text-[#1d61e7]" />
-            <span>Log Activity</span>
-          </button>
+          {canLogActivity && (
+            <button
+              type="button"
+              onClick={() => setShowGlobalLogActivity(true)}
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-xs transition cursor-pointer"
+            >
+              <ActivityIcon size={14} className="text-[#1d61e7]" />
+              <span>Log Activity</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setShowAddModal(true)}
-            className="flex h-9 items-center gap-1.5 rounded-lg bg-[#1d61e7] px-4 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition cursor-pointer"
-          >
-            <Plus size={16} />
-            <span>Add Follow-up</span>
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => setShowAddModal(true)}
+              className="flex h-9 items-center gap-1.5 rounded-lg bg-[#1d61e7] px-4 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition cursor-pointer"
+            >
+              <Plus size={16} />
+              <span>Add Follow-up</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -858,7 +890,7 @@ export default function FollowUps() {
             <option value="URGENT">Urgent</option>
           </select>
 
-          {isAdmin && (
+          {canViewAll && (
             <select
               value={assigneeFilter}
               onChange={e => setAssigneeFilter(e.target.value)}
@@ -934,14 +966,19 @@ export default function FollowUps() {
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
+                          disabled={!canEdit}
                           onClick={e => {
                             e.stopPropagation();
-                            handleQuickToggle(item);
+                            if (canEdit) handleQuickToggle(item);
                           }}
-                          className={`flex h-5 w-5 items-center justify-center rounded border transition cursor-pointer ${
+                          className={`flex h-5 w-5 items-center justify-center rounded border transition ${
+                            canEdit ? "cursor-pointer" : "cursor-default opacity-70"
+                          } ${
                             item.status === "COMPLETED"
                               ? "border-emerald-500 bg-emerald-500 text-white"
-                              : "border-slate-300 hover:border-emerald-500 hover:bg-emerald-50"
+                              : canEdit
+                                ? "border-slate-300 hover:border-emerald-500 hover:bg-emerald-50"
+                                : "border-slate-200 bg-slate-50"
                           }`}
                         >
                           {item.status === "COMPLETED" && <Check size={12} strokeWidth={3} />}
@@ -996,23 +1033,27 @@ export default function FollowUps() {
                     </span>
 
                     <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        onClick={() => setReschedulingTask(item)}
-                        title="Reschedule"
-                        className="rounded-lg p-1.5 text-slate-500 hover:bg-amber-50 hover:text-amber-700 transition cursor-pointer"
-                      >
-                        <CalendarClock size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setLoggingActivityTask(item)}
-                        title="Log Activity"
-                        className="rounded-lg p-1.5 text-slate-500 hover:bg-blue-50 hover:text-[#1d61e7] transition cursor-pointer"
-                      >
-                        <ActivityIcon size={14} />
-                      </button>
-                      {item.status !== "COMPLETED" && (
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => setReschedulingTask(item)}
+                          title="Reschedule"
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-amber-50 hover:text-amber-700 transition cursor-pointer"
+                        >
+                          <CalendarClock size={14} />
+                        </button>
+                      )}
+                      {canLogActivity && (
+                        <button
+                          type="button"
+                          onClick={() => setLoggingActivityTask(item)}
+                          title="Log Activity"
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-blue-50 hover:text-[#1d61e7] transition cursor-pointer"
+                        >
+                          <ActivityIcon size={14} />
+                        </button>
+                      )}
+                      {canEdit && item.status !== "COMPLETED" && (
                         <button
                           type="button"
                           onClick={() => setCompletingTask(item)}
@@ -1022,14 +1063,16 @@ export default function FollowUps() {
                           <CheckCircle2 size={14} />
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(item.id)}
-                        title="Delete"
-                        className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(item.id)}
+                          title="Delete"
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1056,7 +1099,7 @@ export default function FollowUps() {
       )}
 
       {/* MODALS */}
-      {showAddModal && (
+      {canCreate && showAddModal && (
         <FollowUpModal
           isOpen={showAddModal}
           onClose={() => setShowAddModal(false)}
@@ -1068,7 +1111,7 @@ export default function FollowUps() {
         />
       )}
 
-      {reschedulingTask && (
+      {canEdit && reschedulingTask && (
         <RescheduleModal
           followUp={reschedulingTask}
           onClose={() => setReschedulingTask(null)}
@@ -1076,7 +1119,7 @@ export default function FollowUps() {
         />
       )}
 
-      {completingTask && (
+      {canEdit && completingTask && (
         <CompleteModal
           followUp={completingTask}
           onClose={() => setCompletingTask(null)}
@@ -1084,7 +1127,7 @@ export default function FollowUps() {
         />
       )}
 
-      {(loggingActivityTask || showGlobalLogActivity) && (
+      {canLogActivity && (loggingActivityTask || showGlobalLogActivity) && (
         <LogActivityModal
           isOpen={Boolean(loggingActivityTask || showGlobalLogActivity)}
           followUp={loggingActivityTask}
@@ -1102,18 +1145,30 @@ export default function FollowUps() {
         <FollowUpDetailDialog
           followUp={detailTask}
           onClose={() => setDetailTask(null)}
-          onReschedule={f => {
-            setDetailTask(null);
-            setReschedulingTask(f);
-          }}
-          onComplete={f => {
-            setDetailTask(null);
-            setCompletingTask(f);
-          }}
-          onLogActivity={f => {
-            setDetailTask(null);
-            setLoggingActivityTask(f);
-          }}
+          onReschedule={
+            canEdit
+              ? f => {
+                  setDetailTask(null);
+                  setReschedulingTask(f);
+                }
+              : undefined
+          }
+          onComplete={
+            canEdit
+              ? f => {
+                  setDetailTask(null);
+                  setCompletingTask(f);
+                }
+              : undefined
+          }
+          onLogActivity={
+            canLogActivity
+              ? f => {
+                  setDetailTask(null);
+                  setLoggingActivityTask(f);
+                }
+              : undefined
+          }
         />
       )}
     </div>

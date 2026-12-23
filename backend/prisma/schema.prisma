@@ -311,6 +311,7 @@ model User {
   hrAttendance          Attendance[]           @relation("HRAttendance")
   hrLeaveRequests       LeaveRequest[]         @relation("HRLeaveEmployee")
   hrApprovedLeaves      LeaveRequest[]         @relation("HRLeaveApprover")
+  hrHandoverLeaves      LeaveRequest[]         @relation("HRLeaveHandoverEmployee")
   hrPayrollRecords         PayrollRecord[]            @relation("HRPayroll")
   hrDocuments              EmployeeDocument[]         @relation("HRDocument")
   verifiedEmployeeDocs     EmployeeDocument[]         @relation("EmployeeDocumentVerifier")
@@ -329,6 +330,7 @@ model User {
   reviewedSalarySlipRequests SalarySlipRequest[]      @relation("SalarySlipRequestReviewer")
   createdCalendarEvents    CalendarEvent[]            @relation("CalendarEventCreatedBy")
   updatedCalendarEvents    CalendarEvent[]            @relation("CalendarEventUpdatedBy")
+  authChallenges           AuthChallenge[]
 
   @@index([roleId])
   @@index([teamId])
@@ -423,6 +425,8 @@ model EmployeeProfile {
   permanentAddress       String?
   fatherName             String?
   avatarPath             String?
+  avatarData             Bytes?
+  avatarMimeType         String?
   aadharNumber           String?
   panNumber              String?
   emergencyContactName   String?
@@ -508,7 +512,9 @@ model LeaveRequest {
   lwpDays         Decimal          @default(0.0) @db.Decimal(5, 1)
   isLwp           Boolean          @default(false)
   lwpDates        Json?
-  reason          String?
+  reason             String?
+  handoverEmployeeId Int?
+  handoverNotes      String?
   documentPath    String?
   documentName    String?
   documentType    String?
@@ -520,10 +526,12 @@ model LeaveRequest {
   updatedAt       DateTime         @updatedAt
 
   user       User  @relation("HRLeaveEmployee", fields: [userId], references: [id], onDelete: Cascade)
-  approvedBy User? @relation("HRLeaveApprover", fields: [approvedById], references: [id])
+  approvedBy       User? @relation("HRLeaveApprover", fields: [approvedById], references: [id])
+  handoverEmployee User? @relation("HRLeaveHandoverEmployee", fields: [handoverEmployeeId], references: [id], onDelete: SetNull)
 
   @@index([userId, status])
   @@index([policyId])
+  @@index([handoverEmployeeId])
   @@map("hr_leave_requests")
 }
 
@@ -955,6 +963,8 @@ model ProductService {
   name        String             @unique @db.VarChar(200)
   description String?            @db.Text
   hsnCode     String?            @db.VarChar(50)
+  unitPrice   Decimal?           @db.Decimal(14, 2)
+  currency    String             @default("INR") @db.VarChar(10)
   type        ProductServiceType @default(PRODUCT)
   isActive    Boolean            @default(true)
   createdAt   DateTime           @default(now())
@@ -1940,3 +1950,38 @@ model InvoiceSetting {
 
   @@map("invoice_settings")
 }
+
+model SecuritySetting {
+  id                   Int      @id @default(autoincrement())
+  captchaEnabled       Boolean  @default(false)
+  turnstileSiteKey     String   @default("")
+  turnstileSecretKey   String   @default("")
+  mfaEnabled           Boolean  @default(false)
+  mfaCodeExpiryMinutes Int      @default(10)
+  updatedById          Int?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@map("security_settings")
+}
+
+model AuthChallenge {
+  id          String    @id @default(uuid())
+  type        String
+  userId      Int?
+  codeHash    String
+  payload     Json?
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  ipAddress   String?
+  createdAt   DateTime  @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([type, expiresAt])
+  @@index([userId, type])
+  @@map("auth_challenges")
+}
+

@@ -11,6 +11,7 @@ import {
   Hash,
 } from "lucide-react";
 import type { UserRow } from "../../types/user";
+import Avatar from "./Avatar";
 import {
   ROLE_CONFIG,
   countryOption,
@@ -111,9 +112,13 @@ export default function UserDetailDialog({
         <div className="overflow-y-auto p-6 space-y-5">
           {/* User Profile Card */}
           <div className="flex items-center gap-4 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4">
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#1d61e7] text-lg font-bold text-white shadow-md shadow-blue-500/20">
-              {user.name.slice(0, 2).toUpperCase()}
-            </div>
+            <Avatar
+              name={user.name}
+              seed={user.id}
+              src={user.employeeProfile?.avatarPath}
+              size={56}
+              className="ring-2 ring-white shadow-md shadow-blue-500/15"
+            />
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
                 <p className="truncate text-base font-bold text-slate-900">

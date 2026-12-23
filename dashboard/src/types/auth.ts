@@ -1,68 +1,63 @@
-// Domain types for the Login feature.
-//
-// These mirror the live auth API, not the Prisma model directly:
-//   POST /api/v1/auth/login  { email, password } -> { token, user }
-//   GET  /api/v1/auth/me     (Bearer)            -> { user }
-//   POST /api/v1/auth/logout (Bearer)            -> message
+// Domain types for the Login, Cloudflare Turnstile & Email OTP MFA features.
 
-/**
- * What the login form collects.
- *
- * `email` matches the backend field name exactly — no client-side renaming —
- * so the request body is built without translation.
- */
+export type LoginSecurityConfig = {
+  captchaEnabled: boolean;
+  turnstileSiteKey: string | null;
+  mfaEnabled: boolean;
+};
+
 export type LoginFormValues = {
   email: string;
   password: string;
   remember: boolean;
+  turnstileToken?: string;
 };
 
 /** The signed-in user as the API returns it (`auth.service.ts`). */
 export type AuthUser = {
-  /** User.id */
   id: number;
-  /** User.name — also the display name in the topbar. */
   name: string;
-  /** User.email */
   email: string;
-  /** User.phone */
   phone: string | null;
-  /** Role.name, resolved through the Role relation. */
+  avatarPath?: string | null;
   role: string;
-  /** Granted permission codes from role_permissions relation. */
   permissions?: string[];
 };
 
-/** Response body of POST /auth/login. */
-export type LoginResponse = {
-  token: string;
-  user: AuthUser;
+export type MfaChallengeInfo = {
+  mfaToken: string;
+  maskedEmail: string;
+  expiresInMinutes: number;
 };
+
+/** Response body of POST /auth/login. */
+export type LoginResponse =
+  | {
+      mfaRequired?: false;
+      token: string;
+      user: AuthUser;
+    }
+  | ({
+      mfaRequired: true;
+    } & MfaChallengeInfo);
 
 /** Response body of GET /auth/me. */
 export type MeResponse = {
   user: AuthUser;
 };
 
-/**
- * The client-side session: the issued JWT plus the user it belongs to.
- *
- * The token is the real credential; `user` is cached alongside it so the
- * topbar can render immediately on reload without waiting for /auth/me.
- */
 export type AuthSession = {
   token: string;
   user: AuthUser;
-  /** ISO timestamp of when the session was created. */
   signedInAt: string;
-  /** True when the user asked to stay signed in. */
   remember: boolean;
 };
 
 export type LoginFormProps = {
   onSubmit: (values: LoginFormValues) => void;
-  /** Message shown when the previous attempt failed. */
   error?: string;
-  /** True while the request is in flight. */
   pending?: boolean;
+  captchaEnabled?: boolean;
+  turnstileSiteKey?: string | null;
+  turnstileResetSignal?: number;
 };

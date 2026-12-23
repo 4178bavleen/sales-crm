@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Camera,
   CheckCircle2,
   ChevronRight,
   ClipboardList,
@@ -21,8 +22,11 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import Avatar from "../../components/ui/Avatar";
 import StatCard from "../../components/ui/StatCard";
 import { hasPermission } from "../../components/auth/ProtectedRoute";
+import { useSession } from "../../lib/useSession";
+import { removeMyAvatar, uploadMyAvatar, validateProfilePhotoFile } from "../../lib/profile";
 import { roleLabel } from "../../lib/users";
 import {
   EMPLOYEE_DOC_STATUS_CONFIG,
@@ -420,6 +424,9 @@ export default function EmployeeDocuments() {
 
   const [previewDoc, setPreviewDoc] = useState<EmployeeDocumentItem | null>(null);
   const [verifyDoc, setVerifyDoc] = useState<EmployeeDocumentItem | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const session = useSession();
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(
     null,
   );
@@ -464,6 +471,43 @@ export default function EmployeeDocuments() {
   const allRequirements = useMemo(() => options?.allRequirements ?? [], [options]);
   const documentTypes = useMemo(() => options?.documentTypes ?? [], [options]);
   const employees = useMemo(() => options?.employees ?? [], [options]);
+
+  const handleSelfPhotoUpload = async (file: File | undefined) => {
+    if (!file) return;
+    const validationErr = validateProfilePhotoFile(file);
+    if (validationErr) {
+      showToast("error", validationErr);
+      return;
+    }
+    setUploadingPhoto(true);
+    try {
+      await uploadMyAvatar(file);
+      showToast("success", "Profile photo updated.");
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Failed to upload profile photo.",
+      );
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleSelfPhotoRemove = async () => {
+    if (!session?.user.avatarPath) return;
+    setUploadingPhoto(true);
+    try {
+      await removeMyAvatar();
+      showToast("success", "Profile photo removed.");
+    } catch (err) {
+      showToast(
+        "error",
+        err instanceof Error ? err.message : "Failed to remove profile photo.",
+      );
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
 
   const handleDownload = async (doc: EmployeeDocumentItem) => {
     setBusyId(doc.id);
@@ -707,6 +751,74 @@ export default function EmployeeDocuments() {
           }}
         />
       </div>
+
+      {/* Employee Self-Service: Profile Photo Card */}
+      {!canManageAll && session?.user && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <Avatar
+              name={session.user.name}
+              seed={session.user.id}
+              src={session.user.avatarPath}
+              size={56}
+              className="ring-2 ring-slate-100"
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-bold text-slate-900">Profile Photo</h2>
+                {session.user.avatarPath && (
+                  <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                    Uploaded
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {session.user.avatarPath
+                  ? "Visible on your employee profile and portal header."
+                  : "Upload your profile photo (JPG, PNG, or WEBP up to 5 MB)."}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                void handleSelfPhotoUpload(file);
+              }}
+            />
+            <button
+              type="button"
+              disabled={uploadingPhoto}
+              onClick={() => photoInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d61e7] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1752c8] transition cursor-pointer shadow-xs disabled:opacity-60"
+            >
+              {uploadingPhoto ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Camera className="w-3.5 h-3.5" />
+              )}
+              {session.user.avatarPath ? "Change Photo" : "Upload Photo"}
+            </button>
+            {session.user.avatarPath && (
+              <button
+                type="button"
+                disabled={uploadingPhoto}
+                onClick={() => void handleSelfPhotoRemove()}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition cursor-pointer disabled:opacity-60"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Remove
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Employee Self-Service: Clean Vertical Requested Documents Checklist */}
       {!canManageAll && selfChecklistRow && (

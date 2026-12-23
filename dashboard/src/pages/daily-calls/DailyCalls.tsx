@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import DataTable, { TablePagination } from "../../components/ui/DataTable";
 import StatCard from "../../components/ui/StatCard";
+import { hasPermission } from "../../components/auth/ProtectedRoute";
 import LogActivityModal from "../follow-ups/LogActivityModal";
 import type { LogActivityValues } from "../follow-ups/types";
 import type { DataTableColumn } from "../../types/dataTable";
@@ -188,6 +189,9 @@ function LoggedByBadge({
 }
 
 export default function DailyCalls() {
+  const canViewAll = hasPermission("daily_calls.viewAll");
+  const canCreate = hasPermission("daily_calls.create");
+
   const [calls, setCalls] = useState<CallRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -268,7 +272,7 @@ export default function DailyCalls() {
       });
 
       const result = await request<{ items?: any[] }>(
-        `${ENDPOINTS.activities.list}?${params.toString()}`,
+        `${ENDPOINTS.dailyCalls.list}?${params.toString()}`,
         { token },
       );
 
@@ -289,18 +293,18 @@ export default function DailyCalls() {
 
   useEffect(() => {
     const token = getSession()?.token;
-    if (!token) return;
+    if (!token || !canCreate) return;
 
     request<{
       leads?: { id: number; contactName: string; companyName?: string | null }[];
       deals?: { id: number; name: string }[];
-    }>(ENDPOINTS.tasks.options, { token })
+    }>(ENDPOINTS.dailyCalls.options, { token })
       .then(result => {
         setLeads(result.leads ?? []);
         setDeals(result.deals ?? []);
       })
       .catch(() => undefined);
-  }, []);
+  }, [canCreate]);
 
   const agents = useMemo(() => {
     const map = new Map<number, string>();
@@ -574,9 +578,9 @@ export default function DailyCalls() {
 
   async function handleLogCall(values: LogActivityValues) {
     const token = getSession()?.token;
-    if (!token) return;
+    if (!token || !canCreate) return;
 
-    await request(ENDPOINTS.activities.create, {
+    await request(ENDPOINTS.dailyCalls.create, {
       method: "POST",
       token,
       body: {
@@ -649,14 +653,16 @@ export default function DailyCalls() {
             <span className="hidden sm:inline">Export</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setShowLogCall(true)}
-            className="flex h-9 items-center gap-1.5 rounded-lg bg-[#1d61e7] px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-700 cursor-pointer"
-          >
-            <Phone size={15} />
-            <span>Log Call</span>
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => setShowLogCall(true)}
+              className="flex h-9 items-center gap-1.5 rounded-lg bg-[#1d61e7] px-4 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-700 cursor-pointer"
+            >
+              <Phone size={15} />
+              <span>Log Call</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -779,24 +785,26 @@ export default function DailyCalls() {
 
         {showFilters && (
           <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
-            <label className="flex items-center gap-2 text-xs">
-              <span className="font-medium text-slate-500">Logged by:</span>
-              <select
-                value={agentFilter}
-                onChange={event => {
-                  setAgentFilter(event.target.value);
-                  setPage(1);
-                }}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 outline-none focus:border-[#1d61e7] cursor-pointer"
-              >
-                <option value="all">All users</option>
-                {agents.map(agent => (
-                  <option key={agent.id} value={String(agent.id)}>
-                    {agent.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {canViewAll && (
+              <label className="flex items-center gap-2 text-xs">
+                <span className="font-medium text-slate-500">Logged by:</span>
+                <select
+                  value={agentFilter}
+                  onChange={event => {
+                    setAgentFilter(event.target.value);
+                    setPage(1);
+                  }}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 outline-none focus:border-[#1d61e7] cursor-pointer"
+                >
+                  <option value="all">All users</option>
+                  {agents.map(agent => (
+                    <option key={agent.id} value={String(agent.id)}>
+                      {agent.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             <label className="flex items-center gap-2 text-xs">
               <span className="font-medium text-slate-500">Outcome:</span>
@@ -1074,18 +1082,20 @@ export default function DailyCalls() {
         </div>
       )}
 
-      <LogActivityModal
-        isOpen={showLogCall}
-        followUp={null}
-        onClose={() => setShowLogCall(false)}
-        onSave={handleLogCall}
-        leads={leads}
-        deals={deals}
-        defaultType="CALL"
-        lockType
-        title="Log Call"
-        subtitle="Record the outcome and details of this call"
-      />
+      {canCreate && (
+        <LogActivityModal
+          isOpen={showLogCall}
+          followUp={null}
+          onClose={() => setShowLogCall(false)}
+          onSave={handleLogCall}
+          leads={leads}
+          deals={deals}
+          defaultType="CALL"
+          lockType
+          title="Log Call"
+          subtitle="Record the outcome and details of this call"
+        />
+      )}
     </div>
   );
 }

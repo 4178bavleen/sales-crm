@@ -1,4 +1,6 @@
-﻿import bcrypt from 'bcryptjs'
+﻿import fs from 'node:fs'
+import path from 'node:path'
+import bcrypt from 'bcryptjs'
 import { Prisma } from '../../generated/prisma/client.js'
 import { prisma } from '../../config/database.js'
 import { logAudit } from '../audit/audit.service.js'
@@ -10,6 +12,14 @@ import type {
   PersonalDetailsInput,
 } from './user-detail.validation.js'
 
+const ALLOWED_AVATAR_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp'])
+const ALLOWED_AVATAR_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+])
+
 const detailSelect = {
   id: true,
   name: true,
@@ -19,7 +29,55 @@ const detailSelect = {
   isActive: true,
   role: { select: { id: true, name: true } },
   employeeProfile: {
-    include: {
+    select: {
+      id: true,
+      userId: true,
+      employeeCode: true,
+      departmentId: true,
+      designationId: true,
+      designationTitle: true,
+      managerId: true,
+      employmentType: true,
+      employmentStatus: true,
+      workLocation: true,
+      shiftStart: true,
+      shiftEnd: true,
+      dateOfBirth: true,
+      gender: true,
+      maritalStatus: true,
+      nationality: true,
+      bloodGroup: true,
+      addressLine1: true,
+      addressLine2: true,
+      city: true,
+      state: true,
+      postalCode: true,
+      countryCode: true,
+      permanentAddress: true,
+      fatherName: true,
+      avatarPath: true,
+      aadharNumber: true,
+      panNumber: true,
+      emergencyContactName: true,
+      emergencyContactPhone: true,
+      emergencyMobile: true,
+      officialMail: true,
+      idCardPath: true,
+      idCardName: true,
+      laptopOrMobile: true,
+      assignedClient: true,
+      workAssigned: true,
+      lastWorkingDate: true,
+      handoverName: true,
+      handoverDate: true,
+      bankName: true,
+      bankAccountNumber: true,
+      bankIfscCode: true,
+      taxId: true,
+      salary: true,
+      notes: true,
+      createdAt: true,
+      updatedAt: true,
       department: { select: { id: true, name: true } },
       designation: { select: { id: true, name: true } },
       manager: { select: { id: true, name: true, email: true } },
@@ -392,13 +450,135 @@ export async function updateCompanyDetails(userId: number, input: CompanyDetails
   return getUserDetail(userId)
 }
 
-export async function updateEmployeeAvatar(userId: number, filePath: string | null) {
+function removeAvatarFileIfLocal(urlPath?: string | null) {
+  if (!urlPath || !urlPath.startsWith('/uploads/')) return
+  const baseRoot = process.env.VERCEL ? '/tmp' : process.cwd()
+  const rel = urlPath.replace(/^\/+/, '')
+  const resolved = path.resolve(baseRoot, rel)
+  const uploadsDir = path.resolve(baseRoot, 'uploads')
+  if (!resolved.startsWith(uploadsDir + path.sep)) return
+  try {
+    if (fs.existsSync(resolved)) fs.unlinkSync(resolved)
+  } catch {
+    // ignore cleanup failures
+  }
+}
+
+function validateAvatarFile(file?: Express.Multer.File): { ext: string; mimeType: string } {
+  if (!file || !file.buffer || file.buffer.length === 0) {
+    throw new UserServiceError('Profile photo file is required', 400)
+  }
+  const ext = path.extname(file.originalname || '').toLowerCase()
+  const mime = (file.mimetype || '').toLowerCase()
+  if (!ALLOWED_AVATAR_EXTENSIONS.has(ext) && !ALLOWED_AVATAR_MIME_TYPES.has(mime)) {
+    throw new UserServiceError('Only JPG, PNG, and WEBP image files are allowed for profile photos.', 400)
+  }
+  if (ext && !ALLOWED_AVATAR_EXTENSIONS.has(ext)) {
+    throw new UserServiceError('Only JPG, PNG, and WEBP image files are allowed for profile photos.', 400)
+  }
+  if (mime && !ALLOWED_AVATAR_MIME_TYPES.has(mime)) {
+    throw new UserServiceError('Only JPG, PNG, and WEBP image files are allowed for profile photos.', 400)
+  }
+
+  const resolvedExt = ext || (mime === 'image/png' ? '.png' : mime === 'image/webp' ? '.webp' : '.jpg')
+  const resolvedMime =
+    mime && mime !== 'image/jpg'
+      ? mime
+      : resolvedExt === '.png'
+        ? 'image/png'
+        : resolvedExt === '.webp'
+          ? 'image/webp'
+          : 'image/jpeg'
+
+  return { ext: resolvedExt, mimeType: resolvedMime }
+}
+
+export async function saveUserAvatar(userId: number, file: Express.Multer.File) {
   await ensureUser(userId)
+  const { ext, mimeType } = validateAvatarFile(file)
+
+  const existingProfile = await prisma.employeeProfile.findUnique({
+    where: { userId },
+    select: { avatarPath: true },
+  })
+
+  const baseRoot = process.env.VERCEL ? '/tmp' : process.cwd()
+  const baseDir = path.join(baseRoot, 'uploads', 'employee-avatars')
+  fs.mkdirSync(baseDir, { recursive: true })
+  const fileName = `employee-avatars-${userId}-${Date.now()}${ext}`
+  fs.writeFileSync(path.join(baseDir, fileName), file.buffer)
+  const avatarPath = `/uploads/employee-avatars/${fileName}`
+
   await prisma.employeeProfile.upsert({
     where: { userId },
-    create: { userId, avatarPath: filePath },
-    update: { avatarPath: filePath },
+    create: {
+      userId,
+      avatarPath,
+      avatarData: new Uint8Array(file.buffer),
+      avatarMimeType: mimeType,
+    },
+    update: {
+      avatarPath,
+      avatarData: new Uint8Array(file.buffer),
+      avatarMimeType: mimeType,
+    },
   })
+
+  if (existingProfile?.avatarPath && existingProfile.avatarPath !== avatarPath) {
+    removeAvatarFileIfLocal(existingProfile.avatarPath)
+  }
+
+  void logAudit({
+    action: 'UPDATE',
+    entityType: 'USER',
+    entityId: userId,
+    before: { avatarPath: existingProfile?.avatarPath ?? null },
+    after: { avatarPath },
+  })
+
+  return avatarPath
+}
+
+export async function clearUserAvatar(userId: number) {
+  await ensureUser(userId)
+  const existingProfile = await prisma.employeeProfile.findUnique({
+    where: { userId },
+    select: { avatarPath: true },
+  })
+
+  if (existingProfile) {
+    await prisma.employeeProfile.update({
+      where: { userId },
+      data: {
+        avatarPath: null,
+        avatarData: null,
+        avatarMimeType: null,
+      },
+    })
+  }
+
+  if (existingProfile?.avatarPath) {
+    removeAvatarFileIfLocal(existingProfile.avatarPath)
+  }
+
+  void logAudit({
+    action: 'UPDATE',
+    entityType: 'USER',
+    entityId: userId,
+    before: { avatarPath: existingProfile?.avatarPath ?? null },
+    after: { avatarPath: null },
+  })
+
+  return null
+}
+
+export async function updateEmployeeAvatar(userId: number, file: Express.Multer.File) {
+  await saveUserAvatar(userId, file)
+  return getUserDetail(userId)
+}
+
+export async function removeEmployeeAvatar(userId: number) {
+  await clearUserAvatar(userId)
   return getUserDetail(userId)
 }
 

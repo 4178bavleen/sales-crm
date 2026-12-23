@@ -5,6 +5,7 @@ import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
 import path from 'node:path'
 import { env } from './config/env.js'
+import { prisma } from './config/database.js'
 import { requestLogger } from './common/middleware/logger.middleware.js'
 import { requestContextMiddleware } from './common/context/request-context.js'
 import { notFoundMiddleware } from './common/middleware/not-found.middleware.js'
@@ -30,6 +31,7 @@ import proposalRoutes from './modules/proposals/proposal.routes.js'
 import emailSettingsRoutes from './modules/email/email.routes.js'
 import whatsAppSettingsRoutes from './modules/whatsapp/whatsapp.routes.js'
 import facebookSettingsRoutes from './modules/facebook/facebook.routes.js'
+import securitySettingsRoutes from './modules/security/security.routes.js'
 import facebookWebhookRoutes from './modules/facebook/webhook.routes.js'
 import expenseRoutes from './modules/expenses/expense.routes.js'
 import invoiceRoutes from './modules/invoices/invoice.routes.js'
@@ -39,6 +41,8 @@ import offerLetterRoutes from './modules/offer-letters/offer-letter.routes.js'
 import salarySlipRoutes from './modules/salary-slips/salary-slip.routes.js'
 import employeeDocumentRoutes from './modules/employee-documents/employee-document.routes.js'
 import calendarRoutes from './modules/calendar/calendar.routes.js'
+import followUpRoutes from './modules/follow-ups/follow-up.routes.js'
+import dailyCallRoutes from './modules/daily-calls/daily-call.routes.js'
 
 
 const app = express()
@@ -89,6 +93,29 @@ app.use(express.urlencoded({ extended: true, limit: '15mb' }))
 app.use(cookieParser())
 const uploadsRoot = process.env.VERCEL ? '/tmp' : process.cwd()
 app.use('/uploads', express.static(path.resolve(uploadsRoot, 'uploads')))
+app.get('/uploads/employee-avatars/:filename', async (req, res, next) => {
+  try {
+    const filename = path.basename(req.params.filename || '')
+    if (!filename) {
+      res.status(404).end()
+      return
+    }
+    const avatarPath = `/uploads/employee-avatars/${filename}`
+    const profile = await prisma.employeeProfile.findFirst({
+      where: { avatarPath },
+      select: { avatarData: true, avatarMimeType: true },
+    })
+    if (!profile?.avatarData || profile.avatarData.length === 0) {
+      next()
+      return
+    }
+    res.setHeader('Content-Type', profile.avatarMimeType || 'image/jpeg')
+    res.setHeader('Cache-Control', 'public, max-age=86400')
+    res.status(200).send(Buffer.from(profile.avatarData))
+  } catch (err) {
+    next(err)
+  }
+})
 app.use(requestLogger)
 
 app.get('/', (_req, res) => {
@@ -126,6 +153,7 @@ app.use('/api/v1/proposals', proposalRoutes)
 app.use('/api/v1/settings/email', emailSettingsRoutes)
 app.use('/api/v1/settings/whatsapp', whatsAppSettingsRoutes)
 app.use('/api/v1/settings/facebook', facebookSettingsRoutes)
+app.use('/api/v1/settings/security', securitySettingsRoutes)
 app.use('/api/v1/webhooks/facebook', facebookWebhookRoutes)
 app.use('/api/v1/expenses', expenseRoutes)
 app.use('/api/v1/invoices', invoiceRoutes)
@@ -135,6 +163,8 @@ app.use('/api/v1/offer-letters', offerLetterRoutes)
 app.use('/api/v1/salary-slips', salarySlipRoutes)
 app.use('/api/v1/employee-documents', employeeDocumentRoutes)
 app.use('/api/v1/calendar', calendarRoutes)
+app.use('/api/v1/follow-ups', followUpRoutes)
+app.use('/api/v1/daily-calls', dailyCallRoutes)
 app.use(notFoundMiddleware)
 app.use(errorMiddleware)
 

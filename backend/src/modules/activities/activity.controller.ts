@@ -12,7 +12,14 @@ function actorId(req: AuthenticatedRequest): number {
 
 function isAdminOrManager(req: AuthenticatedRequest): boolean {
   const role = (req.user?.role ?? '').toUpperCase()
-  return role === 'ADMIN' || role === 'SALES_MANAGER'
+  if (role === 'ADMIN') return true
+  if (req.baseUrl.includes('/daily-calls')) {
+    return Boolean(req.user?.permissions?.includes('daily_calls.viewAll'))
+  }
+  if (req.baseUrl.includes('/follow-ups')) {
+    return Boolean(req.user?.permissions?.includes('follow_ups.viewAll'))
+  }
+  return role === 'SALES_MANAGER'
 }
 
 async function assertTaskAccess(req: AuthenticatedRequest, taskId: number) {
@@ -42,12 +49,20 @@ function handleError(error: unknown, res: Response, next: NextFunction) {
 
 export async function createActivityController(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
-    const input = parseCreateActivityInput(req.body as Record<string, unknown>)
+    const isDailyCallRoute = req.baseUrl.includes('/daily-calls')
+    const isFollowUpRoute = req.baseUrl.includes('/follow-ups')
+    const rawBody = {
+      ...(req.body as Record<string, unknown>),
+      ...(isDailyCallRoute ? { type: 'CALL' } : {}),
+    }
+    const input = parseCreateActivityInput(rawBody)
+
     if (typeof input.taskId === 'number') {
       await assertTaskAccess(req, input.taskId)
-    } else if (!isAdminOrManager(req)) {
+    } else if (!isAdminOrManager(req) && !isDailyCallRoute && !isFollowUpRoute) {
       throw new ActivityServiceError('Employees can only log activities against their own tasks', 403)
     }
+
     const activity = await createActivity(input, actorId(req))
     res.status(201).json({ success: true, message: 'Activity logged successfully', data: activity })
   } catch (error) {
@@ -57,7 +72,12 @@ export async function createActivityController(req: AuthenticatedRequest, res: R
 
 export async function listActivitiesController(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   try {
-    const query = parseActivityListQuery(req.query as Record<string, unknown>)
+    const isDailyCallRoute = req.baseUrl.includes('/daily-calls')
+    const rawQuery = {
+      ...(req.query as Record<string, unknown>),
+      ...(isDailyCallRoute ? { type: 'CALL' } : {}),
+    }
+    const query = parseActivityListQuery(rawQuery)
     const userId = actorId(req)
     const admin = isAdminOrManager(req)
     if (query.taskId) {
@@ -78,8 +98,7 @@ export async function getActivityController(req: AuthenticatedRequest, res: Resp
   try {
     const activity = await getActivityById(parseActivityId(req.params.id))
     const userId = actorId(req)
-    const isAdminOrManager = req.user?.role === 'ADMIN' || req.user?.role === 'SALES_MANAGER'
-    if (!isAdminOrManager && activity.performedById !== userId) {
+    if (!isAdminOrManager(req) && activity.performedById !== userId) {
       res.status(403).json({ success: false, message: 'You do not have permission to view this activity' })
       return
     }

@@ -5,6 +5,7 @@ import {
   getMyLeavesController,
   getMyLeaveStatsController,
   previewMyLeaveController,
+  getHandoverOptionsController,
   applyLeaveController,
   cancelMyLeaveController,
   getAllLeavesController,
@@ -36,6 +37,7 @@ router.delete('/policies/:id', requirePermission('leave.manage'), deleteLeavePol
 router.get('/my', getMyLeavesController)
 router.get('/my/stats', getMyLeaveStatsController)
 router.get('/my/preview', previewMyLeaveController)
+router.get('/handover-options', getHandoverOptionsController)
 router.post('/my', uploadLeaveDocument, applyLeaveController)
 router.post('/my/:id/cancel', cancelMyLeaveController)
 

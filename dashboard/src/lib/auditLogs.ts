@@ -159,6 +159,9 @@ export function formatAuditSummary(log: AuditLogItem): string {
   if (log.entityType === "EMAIL_SETTING") {
     return `SMTP email integration settings updated`;
   }
+  if (log.entityType === "SECURITY_SETTING") {
+    return `Portal security settings updated (CAPTCHA: ${after.captchaEnabled ? "On" : "Off"}, Email OTP MFA: ${after.mfaEnabled ? "On" : "Off"})`;
+  }
   if (log.entityType === "USER") {
     if (log.action === "CREATE") return `User account created: ${String(after.name || '')} (${String(after.email || '')}) • Role: ${String(after.role || 'USER')}`;
     if (log.action === "UPDATE") return `User account updated: ${String(after.name || before.name || `#${log.entityId}`)}${after.role ? ` • Role: ${String(after.role)}` : ''}`;

@@ -16,6 +16,7 @@ import {
   KeyRound,
   FileCode,
   UserRound,
+  Lock,
 } from "lucide-react";
 import { request, ApiError } from "../../lib/api";
 import { ENDPOINTS } from "../../lib/endpoints";
@@ -78,8 +79,19 @@ type OwnerOption = {
   email?: string;
 };
 
+type SecuritySettingsState = {
+  id: number;
+  captchaEnabled: boolean;
+  turnstileSiteKey: string;
+  turnstileSecretKey?: string;
+  hasTurnstileSecretKey: boolean;
+  mfaEnabled: boolean;
+  mfaCodeExpiryMinutes: number;
+  updatedAt?: string;
+};
+
 export default function Settings() {
-  const [activeTab, setActiveTab] = useState<"email" | "whatsapp" | "facebook">("email");
+  const [activeTab, setActiveTab] = useState<"email" | "whatsapp" | "facebook" | "security">("email");
 
   // Email (SMTP) State
   const [emailLoading, setEmailLoading] = useState(true);
@@ -153,6 +165,22 @@ export default function Settings() {
     defaultOwnerName: null,
     isEnabled: false,
     notifyOwner: true,
+  });
+
+  // Security & Auth (Cloudflare Turnstile + Email OTP MFA) State
+  const [securityLoading, setSecurityLoading] = useState(true);
+  const [securitySaving, setSecuritySaving] = useState(false);
+  const [showTurnstileSecret, setShowTurnstileSecret] = useState(false);
+  const [securityFeedback, setSecurityFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [smtpConfiguredForMfa, setSmtpConfiguredForMfa] = useState(false);
+  const [securityForm, setSecurityForm] = useState<SecuritySettingsState>({
+    id: 1,
+    captchaEnabled: false,
+    turnstileSiteKey: "",
+    turnstileSecretKey: "",
+    hasTurnstileSecretKey: false,
+    mfaEnabled: false,
+    mfaCodeExpiryMinutes: 10,
   });
 
   // Load Email Settings
@@ -278,6 +306,37 @@ export default function Settings() {
     loadFacebookSettings();
   }, []);
 
+  // Load Security & Login Settings
+  useEffect(() => {
+    async function loadSecuritySettings() {
+      const token = getSession()?.token;
+      if (!token) return;
+
+      try {
+        setSecurityLoading(true);
+        const res = await request<any>(ENDPOINTS.settings.security, { token });
+        const payload = res?.data ?? res;
+        if (payload?.settings) {
+          setSecurityForm((prev) => ({
+            ...prev,
+            ...payload.settings,
+            turnstileSecretKey: "",
+          }));
+        }
+        setSmtpConfiguredForMfa(Boolean(payload?.smtpConfigured));
+      } catch (err: any) {
+        setSecurityFeedback({
+          type: "error",
+          message: err instanceof ApiError ? err.message : "Failed to load security settings.",
+        });
+      } finally {
+        setSecurityLoading(false);
+      }
+    }
+
+    loadSecuritySettings();
+  }, []);
+
   // Handle Save Email Settings
   const handleSaveEmail = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -325,6 +384,13 @@ export default function Settings() {
         type: "success",
         message: "SMTP configuration and alert preferences saved successfully!",
       });
+      setSmtpConfiguredForMfa(
+        Boolean(
+          emailForm.isEnabled &&
+            emailForm.smtpHost.trim().length > 0 &&
+            Number(emailForm.smtpPort) > 0,
+        ),
+      );
     } catch (err: any) {
       setEmailFeedback({
         type: "error",
@@ -572,7 +638,57 @@ export default function Settings() {
     }
   };
 
-  const isLoading = emailLoading || whatsAppLoading || facebookLoading;
+  const handleSaveSecurity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const token = getSession()?.token;
+    if (!token) return;
+
+    try {
+      setSecuritySaving(true);
+      setSecurityFeedback(null);
+
+      const body: Record<string, unknown> = {
+        captchaEnabled: securityForm.captchaEnabled,
+        turnstileSiteKey: securityForm.turnstileSiteKey.trim(),
+        mfaEnabled: securityForm.mfaEnabled,
+        mfaCodeExpiryMinutes: Number(securityForm.mfaCodeExpiryMinutes),
+      };
+      if (securityForm.turnstileSecretKey && securityForm.turnstileSecretKey.trim().length > 0) {
+        body.turnstileSecretKey = securityForm.turnstileSecretKey.trim();
+      }
+
+      const res = await request<any>(ENDPOINTS.settings.security, {
+        method: "PUT",
+        token,
+        body,
+      });
+
+      const payload = res?.data ?? res;
+      if (payload?.settings) {
+        setSecurityForm((prev) => ({
+          ...prev,
+          ...payload.settings,
+          turnstileSecretKey: "",
+        }));
+      }
+      setShowTurnstileSecret(false);
+      setSmtpConfiguredForMfa(Boolean(payload?.smtpConfigured));
+
+      setSecurityFeedback({
+        type: "success",
+        message: "Cloudflare Turnstile & Email OTP MFA settings saved successfully!",
+      });
+    } catch (err: any) {
+      setSecurityFeedback({
+        type: "error",
+        message: err instanceof ApiError ? err.message : "Failed to save security settings.",
+      });
+    } finally {
+      setSecuritySaving(false);
+    }
+  };
+
+  const isLoading = emailLoading || whatsAppLoading || facebookLoading || securityLoading;
 
   if (isLoading) {
     return (
@@ -641,6 +757,19 @@ export default function Settings() {
         >
           <UserRound size={18} />
           <span>Facebook Lead Ads</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("security")}
+          className={`flex items-center gap-2.5 pb-3.5 px-3 text-sm font-semibold transition border-b-2 cursor-pointer ${
+            activeTab === "security"
+              ? "border-indigo-600 text-indigo-600"
+              : "border-transparent text-slate-500 hover:text-slate-800"
+          }`}
+        >
+          <ShieldCheck size={18} />
+          <span>Security &amp; Login</span>
         </button>
       </div>
 
@@ -1569,6 +1698,237 @@ export default function Settings() {
               <span>Test Facebook Connection</span>
             </button>
           </div>
+        </div>
+      )}
+
+      {/* TAB 4: SECURITY & LOGIN (CAPTCHA + MFA) */}
+      {activeTab === "security" && (
+        <div className="space-y-6">
+          {securityFeedback && (
+            <div
+              className={`flex items-start gap-3 rounded-xl p-4 text-sm font-medium border ${
+                securityFeedback.type === "success"
+                  ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                  : "bg-rose-50 text-rose-800 border-rose-200"
+              }`}
+            >
+              {securityFeedback.type === "success" ? (
+                <CheckCircle2 size={18} className="shrink-0 text-emerald-600 mt-0.5" />
+              ) : (
+                <AlertCircle size={18} className="shrink-0 text-rose-600 mt-0.5" />
+              )}
+              <div className="flex-1">{securityFeedback.message}</div>
+            </div>
+          )}
+
+          <form onSubmit={handleSaveSecurity} className="space-y-6">
+            {/* Login CAPTCHA (Cloudflare Turnstile) Card */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                <div className="flex items-start gap-3.5">
+                  <div
+                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+                      securityForm.captchaEnabled
+                        ? "bg-indigo-50 text-indigo-600"
+                        : "bg-slate-100 text-slate-500"
+                    }`}
+                  >
+                    <ShieldCheck size={22} />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-semibold text-slate-900">
+                      Cloudflare Turnstile (Login CAPTCHA)
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5 max-w-xl">
+                      Privacy-friendly human verification widget on the login page backed by Cloudflare&apos;s Siteverify API.
+                    </p>
+                  </div>
+                </div>
+
+                <label className="relative inline-flex cursor-pointer items-center shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={securityForm.captchaEnabled}
+                    onChange={(e) =>
+                      setSecurityForm((prev) => ({
+                        ...prev,
+                        captchaEnabled: e.target.checked,
+                      }))
+                    }
+                    className="peer sr-only"
+                  />
+                  <div className="peer h-6 w-11 rounded-full bg-slate-200 after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-slate-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-indigo-600 peer-checked:after:translate-x-full peer-checked:after:border-white peer-focus:outline-none" />
+                  <span className="ml-2.5 text-sm font-medium text-slate-700">
+                    {securityForm.captchaEnabled ? "Enabled" : "Disabled"}
+                  </span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Turnstile Site Key
+                  </label>
+                  <input
+                    type="text"
+                    value={securityForm.turnstileSiteKey}
+                    onChange={(e) =>
+                      setSecurityForm((prev) => ({
+                        ...prev,
+                        turnstileSiteKey: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g. 0x4AAAAAAA..."
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 font-mono text-sm text-slate-800 placeholder:font-sans placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Turnstile Secret Key{" "}
+                    {securityForm.hasTurnstileSecretKey && (
+                      <span className="ml-1 text-[11px] font-medium text-emerald-600">
+                        (Configured)
+                      </span>
+                    )}
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      type={showTurnstileSecret ? "text" : "password"}
+                      value={securityForm.turnstileSecretKey ?? ""}
+                      onChange={(e) =>
+                        setSecurityForm((prev) => ({
+                          ...prev,
+                          turnstileSecretKey: e.target.value,
+                        }))
+                      }
+                      placeholder={
+                        securityForm.hasTurnstileSecretKey
+                          ? "Leave blank to keep existing secret key"
+                          : "e.g. 0x4AAAAAAA..."
+                      }
+                      className="w-full rounded-xl border border-slate-200 px-3.5 py-2 pr-10 font-mono text-sm text-slate-800 placeholder:font-sans placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowTurnstileSecret((prev) => !prev)}
+                      className="absolute right-3 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      aria-label={showTurnstileSecret ? "Hide secret key" : "Show secret key"}
+                    >
+                      {showTurnstileSecret ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-500">
+                Create a free Turnstile widget in your Cloudflare Dashboard under <strong>Turnstile → Add Widget</strong> and add your portal domain (and <code>localhost</code> for local testing) to Allowed Hostnames.
+              </p>
+            </div>
+
+            {/* Multi-Factor Authentication (Email OTP) Card */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                <div className="flex items-start gap-3.5">
+                  <div
+                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${
+                      securityForm.mfaEnabled
+                        ? "bg-blue-50 text-blue-600"
+                        : "bg-slate-100 text-slate-500"
+                    }`}
+                  >
+                    <Lock size={22} />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-semibold text-slate-900">
+                      Multi-Factor Authentication (Email OTP) for Login
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5 max-w-xl">
+                      When enabled, every user must enter a 6-digit one-time verification code sent to their account email address after entering their password.
+                    </p>
+                  </div>
+                </div>
+
+                <label className="relative inline-flex cursor-pointer items-center shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={securityForm.mfaEnabled}
+                    onChange={(e) =>
+                      setSecurityForm((prev) => ({
+                        ...prev,
+                        mfaEnabled: e.target.checked,
+                      }))
+                    }
+                    className="peer sr-only"
+                  />
+                  <div className="peer h-6 w-11 rounded-full bg-slate-200 after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-slate-300 after:bg-white after:transition-all after:content-[''] peer-checked:bg-blue-600 peer-checked:after:translate-x-full peer-checked:after:border-white peer-focus:outline-none" />
+                  <span className="ml-2.5 text-sm font-medium text-slate-700">
+                    {securityForm.mfaEnabled ? "Enabled" : "Disabled"}
+                  </span>
+                </label>
+              </div>
+
+              <div className="space-y-4">
+                {!smtpConfiguredForMfa && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+                    <div className="flex items-start gap-2.5">
+                      <AlertCircle size={16} className="shrink-0 text-amber-600 mt-0.5" />
+                      <span>
+                        <strong>SMTP is currently disabled or incomplete.</strong> Email OTP requires Email Alerts (SMTP) to be configured and enabled before MFA can be turned on.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("email")}
+                      className="shrink-0 rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-900 hover:bg-amber-100 transition cursor-pointer"
+                    >
+                      Configure Email SMTP
+                    </button>
+                  </div>
+                )}
+
+                <div className="max-w-xs">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Email OTP Expiry (minutes)
+                  </label>
+                  <input
+                    type="number"
+                    min={3}
+                    max={30}
+                    value={securityForm.mfaCodeExpiryMinutes}
+                    onChange={(e) =>
+                      setSecurityForm((prev) => ({
+                        ...prev,
+                        mfaCodeExpiryMinutes: Math.min(
+                          30,
+                          Math.max(3, Number(e.target.value) || 10),
+                        ),
+                      }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Valid between 3 and 30 minutes (default 10 minutes).
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-1">
+              <button
+                type="submit"
+                disabled={securitySaving}
+                className="flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition disabled:opacity-50 cursor-pointer"
+              >
+                {securitySaving ? (
+                  <RotateCw size={16} className="animate-spin" />
+                ) : (
+                  <Save size={16} />
+                )}
+                <span>Save Security Settings</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

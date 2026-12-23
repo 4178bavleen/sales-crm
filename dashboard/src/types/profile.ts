@@ -25,14 +25,26 @@ export type UserProfile = {
   email: string;
   /** User.phone (nullable in the schema). */
   phone: string;
+  /** EmployeeProfile.avatarPath (nullable). */
+  avatarPath: string | null;
   /** Role.name, from the `role` relation. */
   role: string;
   /** Role.id, from the `role` relation. */
   roleId: number;
   /** User.isActive */
   isActive: boolean;
+  /** User.joiningDate (ISO date). */
+  joiningDate: string;
   /** User.createdAt (ISO datetime) — "member since". */
   createdAt: string;
   /** User.updatedAt (ISO datetime). */
   updatedAt: string;
+  /** Safe employment summary from EmployeeProfile. */
+  employeeProfile?: {
+    avatarPath?: string | null;
+    employeeCode?: string | null;
+    designationTitle?: string | null;
+    departmentName?: string | null;
+    workLocation?: string | null;
+  } | null;
 };

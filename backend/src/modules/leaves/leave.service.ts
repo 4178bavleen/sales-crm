@@ -70,6 +70,8 @@ const leaveSelect = {
   isLwp: true,
   lwpDates: true,
   reason: true,
+  handoverEmployeeId: true,
+  handoverNotes: true,
   documentPath: true,
   documentName: true,
   documentType: true,
@@ -100,6 +102,29 @@ const leaveSelect = {
       id: true,
       name: true,
       email: true,
+    },
+  },
+  handoverEmployee: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      role: { select: { name: true } },
+      phones: {
+        where: { isPrimary: true },
+        take: 1,
+        select: { dialCode: true, number: true },
+      },
+      employeeProfile: {
+        select: {
+          employeeCode: true,
+          officialMail: true,
+          designationTitle: true,
+          department: { select: { name: true } },
+          designation: { select: { name: true } },
+        },
+      },
     },
   },
 } satisfies Prisma.LeaveRequestSelect
@@ -676,6 +701,43 @@ export async function previewLeaveImpact(userId: number, input: PreviewLeaveQuer
 }
 
 /**
+ * Returns active colleague employees eligible for leave handover assignment.
+ */
+export async function getHandoverEmployeeOptions(currentUserId: number) {
+  const employees = await prisma.user.findMany({
+    where: {
+      id: { not: currentUserId },
+      deletedAt: null,
+      isActive: true,
+    },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      role: { select: { name: true } },
+      phones: {
+        where: { isPrimary: true },
+        take: 1,
+        select: { dialCode: true, number: true },
+      },
+      employeeProfile: {
+        select: {
+          employeeCode: true,
+          officialMail: true,
+          designationTitle: true,
+          department: { select: { name: true } },
+          designation: { select: { name: true } },
+        },
+      },
+    },
+    orderBy: [{ name: 'asc' }],
+  })
+
+  return employees
+}
+
+/**
  * Submits a new leave application for the current user.
  */
 export async function applyLeave(
@@ -690,6 +752,25 @@ export async function applyLeave(
 
   if (!user) {
     throw new LeaveServiceError('User account not found or inactive', 404)
+  }
+
+  if (input.handoverEmployeeId === userId) {
+    throw new LeaveServiceError(
+      'You cannot assign leave handover to yourself. Please select another employee.',
+      400,
+    )
+  }
+
+  const handoverEmployee = await prisma.user.findFirst({
+    where: { id: input.handoverEmployeeId, deletedAt: null, isActive: true },
+    select: { id: true, name: true, email: true },
+  })
+
+  if (!handoverEmployee) {
+    throw new LeaveServiceError(
+      'Selected handover employee was not found or is inactive',
+      404,
+    )
   }
 
   const startDate = toDateOnly(input.startDate)
@@ -739,6 +820,8 @@ export async function applyLeave(
       isLwp: evaluation.isLwp,
       lwpDates: evaluation.lwpDates,
       reason: input.reason.trim(),
+      handoverEmployeeId: handoverEmployee.id,
+      handoverNotes: input.handoverNotes.trim(),
       status: 'PENDING',
       documentPath: document?.path || null,
       documentName: document?.name || null,
@@ -762,6 +845,9 @@ export async function applyLeave(
       lwpDays: evaluation.lwpDays,
       isLwp: evaluation.isLwp,
       reason: leave.reason,
+      handoverEmployeeId: handoverEmployee.id,
+      handoverEmployeeName: handoverEmployee.name,
+      handoverNotes: leave.handoverNotes,
     },
   })
 
@@ -796,6 +882,7 @@ export async function applyLeave(
     if (managers.length > 0) {
       const recipientIds = Array.from(new Set(managers.map((m) => m.id)))
       const bodyReason = input.reason?.trim() ? ` Reason: ${input.reason.trim()}` : ''
+      const bodyHandover = ` Handover to: ${handoverEmployee.name} (${input.handoverNotes.trim()}).`
       const bodyDoc = document ? ' (Supporting document attached)' : ''
       const lwpNote =
         evaluation.lwpDays > 0
@@ -807,13 +894,24 @@ export async function applyLeave(
             userId: mId,
             type: 'LEAVE_REQUESTED',
             title: `New Leave Request from ${user.name}`,
-            body: `${user.name} applied for ${evaluation.policy.name} from ${input.startDate} to ${input.endDate}.${lwpNote}${bodyReason}${bodyDoc}`,
+            body: `${user.name} applied for ${evaluation.policy.name} from ${input.startDate} to ${input.endDate}.${lwpNote}${bodyReason}${bodyHandover}${bodyDoc}`,
             entityType: 'LEAVE_REQUEST',
             entityId: leave.id,
           }),
         ),
       )
     }
+
+    await createInAppNotification({
+      userId: handoverEmployee.id,
+      type: 'LEAVE_HANDOVER',
+      title: `Leave Handover Assigned by ${user.name}`,
+      body: `${user.name} listed you as handover contact for ${evaluation.policy.name} from ${input.startDate} to ${input.endDate}. Handover details: ${input.handoverNotes.trim()}`,
+      entityType: 'LEAVE_REQUEST',
+      entityId: leave.id,
+    }).catch((err) => {
+      console.error('[LeaveService] Failed to notify handover employee:', err)
+    })
   } catch (err) {
     console.error('[LeaveService] Failed to send leave notification:', err)
   }

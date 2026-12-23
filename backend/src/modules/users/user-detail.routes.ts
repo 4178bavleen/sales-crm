@@ -9,6 +9,7 @@ import {
   updateCompanyDetailsHandler,
   updatePersonalDetailsHandler,
   uploadEmployeeAvatarHandler,
+  removeEmployeeAvatarHandler,
   uploadEmployeeFile,
   uploadEmployeeIdCardHandler,
 } from './user-detail.controller.js'
@@ -23,6 +24,7 @@ router.put('/:id/details/personal', updatePersonalDetailsHandler)
 router.put('/:id/details/bank', updateBankDetailsHandler)
 router.put('/:id/details/company', updateCompanyDetailsHandler)
 router.post('/:id/details/avatar', uploadEmployeeFile, uploadEmployeeAvatarHandler)
+router.delete('/:id/details/avatar', removeEmployeeAvatarHandler)
 router.post('/:id/details/id-card', uploadEmployeeFile, uploadEmployeeIdCardHandler)
 
 export default router

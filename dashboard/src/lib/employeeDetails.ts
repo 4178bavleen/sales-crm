@@ -56,3 +56,11 @@ async function upload(id: number, path: string, file: File): Promise<EmployeeDet
 
 export const uploadEmployeeAvatar = (id: number, file: File) => upload(id, 'avatar', file)
 export const uploadEmployeeIdCard = (id: number, file: File) => upload(id, 'id-card', file)
+
+export async function removeEmployeeAvatar(id: number): Promise<EmployeeDetailUser> {
+  const data = await request<{ user: EmployeeDetailUser }>(`${base(id)}/avatar`, {
+    method: 'DELETE',
+    token: token(),
+  })
+  return data.user
+}

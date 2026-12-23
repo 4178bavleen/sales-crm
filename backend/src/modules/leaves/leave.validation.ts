@@ -45,6 +45,15 @@ export const applyLeaveSchema = z
       .trim()
       .min(3, 'Please provide a reason of at least 3 characters')
       .max(1000, 'Reason cannot exceed 1000 characters'),
+    handoverEmployeeId: z.coerce
+      .number({ message: 'Please select a handover employee' })
+      .int('Please select a valid handover employee')
+      .positive('Please select a handover employee'),
+    handoverNotes: z
+      .string({ message: 'Handover details are required' })
+      .trim()
+      .min(3, 'Please provide handover details of at least 3 characters')
+      .max(1000, 'Handover details cannot exceed 1000 characters'),
   })
   .refine((data) => data.startDate <= data.endDate, {
     message: 'Start date cannot be after end date',

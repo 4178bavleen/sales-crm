@@ -1,4 +1,3 @@
-
 import { Prisma } from '../../generated/prisma/client.js'
 import { prisma } from '../../config/database.js'
 import { logAudit } from '../audit/audit.service.js'
@@ -15,6 +14,18 @@ export class ProductServiceError extends Error {
   ) {
     super(message)
     this.name = 'ProductServiceError'
+  }
+}
+
+function serializeProductService<
+  T extends { unitPrice: Prisma.Decimal | number | null },
+>(item: T) {
+  return {
+    ...item,
+    unitPrice:
+      item.unitPrice !== null && item.unitPrice !== undefined
+        ? Number(item.unitPrice)
+        : null,
   }
 }
 
@@ -52,10 +63,17 @@ export async function createProductService(
         name,
         description: input.description ?? null,
         hsnCode: input.hsnCode?.trim() ?? null,
+        unitPrice:
+          input.unitPrice !== undefined && input.unitPrice !== null
+            ? new Prisma.Decimal(input.unitPrice)
+            : null,
+        currency: input.currency || 'INR',
         type: input.type,
         isActive: input.isActive,
       },
     })
+
+    const serialized = serializeProductService(item)
 
     void logAudit({
       actorId: actorId ?? null,
@@ -66,12 +84,14 @@ export async function createProductService(
         name: item.name,
         type: item.type,
         hsnCode: item.hsnCode,
+        unitPrice: serialized.unitPrice,
+        currency: item.currency,
         isActive: item.isActive,
         description: item.description,
       },
     })
 
-    return item
+    return serialized
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -119,7 +139,7 @@ export async function getProductServices(
   ])
 
   return {
-    productServices: items,
+    productServices: items.map(serializeProductService),
     pagination: {
       page,
       limit,
@@ -138,7 +158,7 @@ export async function getProductServiceById(id: number) {
     throw new ProductServiceError('Product or service not found', 404)
   }
 
-  return item
+  return serializeProductService(item)
 }
 
 export async function updateProductService(
@@ -153,6 +173,8 @@ export async function updateProductService(
       name: true,
       type: true,
       hsnCode: true,
+      unitPrice: true,
+      currency: true,
       isActive: true,
       description: true,
     },
@@ -179,6 +201,17 @@ export async function updateProductService(
         ...(input.hsnCode !== undefined
           ? { hsnCode: input.hsnCode?.trim() || null }
           : {}),
+        ...(input.unitPrice !== undefined
+          ? {
+              unitPrice:
+                input.unitPrice !== null
+                  ? new Prisma.Decimal(input.unitPrice)
+                  : null,
+            }
+          : {}),
+        ...(input.currency !== undefined
+          ? { currency: input.currency }
+          : {}),
         ...(input.type !== undefined
           ? { type: input.type }
           : {}),
@@ -188,6 +221,8 @@ export async function updateProductService(
       },
     })
 
+    const serialized = serializeProductService(item)
+
     void logAudit({
       actorId: actorId ?? null,
       action: 'UPDATE',
@@ -196,18 +231,22 @@ export async function updateProductService(
       before: {
         name: existing.name,
         type: existing.type,
+        unitPrice: existing.unitPrice !== null ? Number(existing.unitPrice) : null,
+        currency: existing.currency,
         isActive: existing.isActive,
         description: existing.description,
       },
       after: {
         name: item.name,
         type: item.type,
+        unitPrice: serialized.unitPrice,
+        currency: item.currency,
         isActive: item.isActive,
         description: item.description,
       },
     })
 
-    return item
+    return serialized
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&

@@ -28,10 +28,29 @@ const productColumnOptions: TableSettingsColumn[] = [
   { key: "id", label: "ID" },
   { key: "name", label: "Offering Name" },
   { key: "type", label: "Type" },
+  { key: "price", label: "Price" },
   { key: "description", label: "Description" },
   { key: "status", label: "Status" },
   { key: "createdAt", label: "Created Date" },
 ];
+
+const CURRENCY_OPTIONS = ["INR", "USD", "EUR", "GBP", "AED", "CAD", "AUD", "SGD"] as const;
+
+function formatCatalogPrice(unitPrice?: number | null, currency = "INR"): string {
+  if (unitPrice === null || unitPrice === undefined || Number.isNaN(Number(unitPrice))) {
+    return "";
+  }
+  try {
+    return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", {
+      style: "currency",
+      currency: currency || "INR",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(Number(unitPrice));
+  } catch {
+    return `${currency || "INR"} ${Number(unitPrice).toFixed(2)}`;
+  }
+}
 
 export default function ProductsServices() {
   const [items, setItems] = useState<ProductService[]>([]);
@@ -66,6 +85,8 @@ export default function ProductsServices() {
   // Form Fields
   const [formName, setFormName] = useState("");
   const [formHsnCode, setFormHsnCode] = useState("");
+  const [formUnitPrice, setFormUnitPrice] = useState("");
+  const [formCurrency, setFormCurrency] = useState("INR");
   const [formType, setFormType] = useState<ProductServiceType>("PRODUCT");
   const [formDescription, setFormDescription] = useState("");
   const [formIsActive, setFormIsActive] = useState(true);
@@ -128,6 +149,8 @@ export default function ProductsServices() {
     setEditingItem(null);
     setFormName("");
     setFormHsnCode("");
+    setFormUnitPrice("");
+    setFormCurrency("INR");
     setFormType("PRODUCT");
     setFormDescription("");
     setFormIsActive(true);
@@ -140,6 +163,12 @@ export default function ProductsServices() {
     setEditingItem(item);
     setFormName(item.name);
     setFormHsnCode(item.hsnCode || "");
+    setFormUnitPrice(
+      item.unitPrice !== null && item.unitPrice !== undefined
+        ? String(item.unitPrice)
+        : "",
+    );
+    setFormCurrency(item.currency || "INR");
     setFormType(item.type);
     setFormDescription(item.description || "");
     setFormIsActive(item.isActive);
@@ -155,6 +184,17 @@ export default function ProductsServices() {
       return;
     }
 
+    const trimmedPrice = formUnitPrice.trim();
+    let parsedPrice: number | null = null;
+    if (trimmedPrice !== "") {
+      const numeric = Number(trimmedPrice);
+      if (!Number.isFinite(numeric) || numeric < 0) {
+        setFormError("Price must be a valid non-negative number.");
+        return;
+      }
+      parsedPrice = numeric;
+    }
+
     try {
       setSubmitting(true);
       setFormError(null);
@@ -163,6 +203,8 @@ export default function ProductsServices() {
         name: formName.trim(),
         type: formType,
         hsnCode: formHsnCode.trim() || null,
+        unitPrice: parsedPrice,
+        currency: formCurrency || "INR",
         description: formDescription.trim() || null,
         isActive: formIsActive,
       };
@@ -437,6 +479,9 @@ export default function ProductsServices() {
                   {!hiddenColumns.includes("type") && (
                     <th className="px-5 py-3">Type</th>
                   )}
+                  {!hiddenColumns.includes("price") && (
+                    <th className="px-5 py-3">Price</th>
+                  )}
                   {!hiddenColumns.includes("description") && (
                     <th className="px-5 py-3">Description</th>
                   )}
@@ -502,6 +547,16 @@ export default function ProductsServices() {
                           >
                             {item.type}
                           </span>
+                        </td>
+                      )}
+
+                      {!hiddenColumns.includes("price") && (
+                        <td className="px-5 py-3.5 font-mono text-xs font-semibold text-slate-800 whitespace-nowrap">
+                          {formatCatalogPrice(item.unitPrice, item.currency) || (
+                            <span className="font-sans font-normal text-slate-300 italic">
+                              Not set
+                            </span>
+                          )}
                         </td>
                       )}
 
@@ -641,7 +696,7 @@ export default function ProductsServices() {
           <div
             role="dialog"
             aria-modal="true"
-            className="dialog-enter flex w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+            className="dialog-enter flex max-h-[90vh] w-full max-w-md flex-col overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -722,6 +777,40 @@ export default function ProductsServices() {
                 />
               </div>
 
+              {/* Pricing */}
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-2">
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Unit Price <span className="text-slate-400 font-normal">(Optional)</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={formUnitPrice}
+                    onChange={(e) => setFormUnitPrice(e.target.value)}
+                    placeholder="e.g. 15000.00"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-hidden transition font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    Currency
+                  </label>
+                  <select
+                    value={formCurrency}
+                    onChange={(e) => setFormCurrency(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-800 focus:border-blue-500 focus:outline-hidden transition cursor-pointer"
+                  >
+                    {CURRENCY_OPTIONS.map((curr) => (
+                      <option key={curr} value={curr}>
+                        {curr}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               {/* HSN Code */}
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
@@ -745,13 +834,13 @@ export default function ProductsServices() {
                   rows={3}
                   value={formDescription}
                   onChange={(e) => setFormDescription(e.target.value)}
-                  placeholder="Brief details about scope, pricing, or deliverables..."
+                  placeholder="Brief details about scope or deliverables..."
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-hidden transition resize-none"
                 />
               </div>
 
               {/* Active Toggle */}
-              <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+              <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 cursor-pointer select-none hover:bg-slate-100/70 transition">
                 <div>
                   <span className="text-xs font-semibold text-slate-800">
                     Active in Catalog
@@ -760,13 +849,19 @@ export default function ProductsServices() {
                     Available for assignment in leads and deal forms
                   </p>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={formIsActive}
-                  onChange={(e) => setFormIsActive(e.target.checked)}
-                  className="h-4 w-4 rounded-md border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                />
-              </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={formIsActive}
+                    onChange={(e) => setFormIsActive(e.target.checked)}
+                    className="peer sr-only"
+                  />
+                  <div className="relative h-5 w-9 rounded-full bg-slate-300 transition-colors peer-checked:bg-blue-600 after:absolute after:left-[2px] after:top-[2px] after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-xs after:transition-transform peer-checked:after:translate-x-4" />
+                  <span className="text-[11px] font-semibold text-slate-700 w-12">
+                    {formIsActive ? "Active" : "Inactive"}
+                  </span>
+                </div>
+              </label>
 
               {/* Footer Buttons */}
               <div className="flex items-center justify-end gap-2.5 pt-2">

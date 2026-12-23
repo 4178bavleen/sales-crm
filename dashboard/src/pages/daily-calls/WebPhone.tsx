@@ -12,6 +12,7 @@ import {
 import { request } from "../../lib/api";
 import { ENDPOINTS } from "../../lib/endpoints";
 import { getSession } from "../../lib/auth";
+import { hasPermission } from "../../components/auth/ProtectedRoute";
 
 interface WebPhoneProps {
   isOpen: boolean;
@@ -111,12 +112,12 @@ export default function WebPhone({
 
   async function handleSaveLog() {
     const token = getSession()?.token;
-    if (!token) return;
+    if (!token || !hasPermission("daily_calls.create")) return;
 
     try {
       setSavingLog(true);
 
-      await request(ENDPOINTS.activities.create, {
+      await request(ENDPOINTS.dailyCalls.create, {
         method: "POST",
         token,
         body: {
