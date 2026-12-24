@@ -155,6 +155,22 @@ export const customerCsvFields: CustomerCsvField[] = [
     get: customer =>
       customer.companyDetails?.panNumber || customer.panNumber || "",
   },
+  {
+    label: "Billing Address",
+    get: customer =>
+      [
+        customer.companyDetails?.address,
+        customer.companyDetails?.city,
+        customer.companyDetails?.state,
+        customer.companyDetails?.country,
+      ]
+        .filter(Boolean)
+        .join(", "),
+  },
+  {
+    label: "Country",
+    get: customer => customer.companyDetails?.country || "",
+  },
   { label: "Account Owner", get: customer => customer.owner },
   { label: "Deals", get: customer => String(customer.dealCount) },
   { label: "Pipeline Value", get: customer => String(customer.pipelineValue) },

@@ -62,7 +62,8 @@ import type {
 import type { Lead } from "../../types/lead";
 import type { MeetingItem } from "../../types/meeting";
 import type { Task } from "../../types/task";
-import type { CalendarHolidayEvent, CalendarMyLeave } from "../../types/calendar";
+import type { CalendarCelebrationItem, CalendarHolidayEvent, CalendarMyLeave } from "../../types/calendar";
+import CelebrationsCard from "../../components/ui/CelebrationsCard";
 import CreateLeadModal from "../../components/ui/Createlead";
 import AuditLogDetailDialog from "../../components/ui/AuditLogDetailDialog";
 import StatCard from "../../components/ui/StatCard";
@@ -105,6 +106,7 @@ export default function Dashboard() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [holidays, setHolidays] = useState<CalendarHolidayEvent[]>([]);
   const [upcomingHolidays, setUpcomingHolidays] = useState<CalendarHolidayEvent[]>([]);
+  const [upcomingCelebrations, setUpcomingCelebrations] = useState<CalendarCelebrationItem[]>([]);
   const [myLeaves, setMyLeaves] = useState<CalendarMyLeave[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [customerAccounts, setCustomerAccounts] = useState<
@@ -189,6 +191,7 @@ export default function Dashboard() {
       if (calendarRes.status === "fulfilled") {
         setHolidays(calendarRes.value.events || []);
         setUpcomingHolidays(calendarRes.value.upcomingHolidays || []);
+        setUpcomingCelebrations(calendarRes.value.upcomingCelebrations || []);
         setMyLeaves(calendarRes.value.myApprovedLeaves || []);
       }
       if (dealOptionsRes.status === "fulfilled" && dealOptionsRes.value.customers) {
@@ -227,6 +230,7 @@ export default function Dashboard() {
       .then((res) => {
         setHolidays(res.events || []);
         setUpcomingHolidays(res.upcomingHolidays || []);
+        setUpcomingCelebrations(res.upcomingCelebrations || []);
         setMyLeaves(res.myApprovedLeaves || []);
       })
       .catch(() => {
@@ -1380,6 +1384,14 @@ export default function Dashboard() {
               </div>
             )}
           </div>
+
+          {/* 7. UPCOMING BIRTHDAYS & WORK ANNIVERSARIES */}
+          <CelebrationsCard
+            celebrations={upcomingCelebrations}
+            variant="dashboard"
+            maxItems={6}
+            viewAllTo="/calendar"
+          />
         </div>
       </div>
 

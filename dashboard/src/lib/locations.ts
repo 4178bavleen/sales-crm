@@ -296,6 +296,93 @@ export const INDIA_STATES_AND_CITIES: Record<string, string[]> = {
 
 export const INDIAN_STATE_NAMES = Object.keys(INDIA_STATES_AND_CITIES);
 
+export const COUNTRY_NAMES: string[] = [
+  "India",
+  "United States",
+  "United Kingdom",
+  "United Arab Emirates",
+  "Canada",
+  "Australia",
+  "Singapore",
+  "Afghanistan",
+  "Argentina",
+  "Austria",
+  "Bahrain",
+  "Bangladesh",
+  "Belgium",
+  "Brazil",
+  "Chile",
+  "China",
+  "Colombia",
+  "Denmark",
+  "Egypt",
+  "Finland",
+  "France",
+  "Germany",
+  "Hong Kong",
+  "Indonesia",
+  "Ireland",
+  "Israel",
+  "Italy",
+  "Japan",
+  "Kenya",
+  "Kuwait",
+  "Malaysia",
+  "Mexico",
+  "Nepal",
+  "Netherlands",
+  "New Zealand",
+  "Nigeria",
+  "Norway",
+  "Oman",
+  "Pakistan",
+  "Philippines",
+  "Poland",
+  "Portugal",
+  "Qatar",
+  "Russia",
+  "Saudi Arabia",
+  "South Africa",
+  "South Korea",
+  "Spain",
+  "Sri Lanka",
+  "Sweden",
+  "Switzerland",
+  "Taiwan",
+  "Thailand",
+  "Turkey",
+  "Ukraine",
+  "Vietnam",
+];
+
+const COUNTRY_ALIASES: Record<string, string> = {
+  in: "India",
+  ind: "India",
+  us: "United States",
+  usa: "United States",
+  "u.s.": "United States",
+  "u.s.a.": "United States",
+  uk: "United Kingdom",
+  gb: "United Kingdom",
+  "u.k.": "United Kingdom",
+  uae: "United Arab Emirates",
+  ae: "United Arab Emirates",
+  ca: "Canada",
+  au: "Australia",
+  sg: "Singapore",
+};
+
+export function findMatchingCountry(rawCountry?: string | null): string | null {
+  const trimmed = (rawCountry || "").trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  if (COUNTRY_ALIASES[lower]) {
+    return COUNTRY_ALIASES[lower];
+  }
+  const exact = COUNTRY_NAMES.find((c) => c.toLowerCase() === lower);
+  return exact ?? null;
+}
+
 export function findMatchingState(rawState?: string | null): string | null {
   const trimmed = (rawState || "").trim();
   if (!trimmed) return null;

@@ -51,6 +51,7 @@ import {
 import StatCard from "../../components/ui/StatCard";
 import ApplyLeaveModal from "./ApplyLeaveModal";
 import LeavePolicySettingsModal from "./LeavePolicySettingsModal";
+import LeaveDetailDialog from "./LeaveDetailDialog";
 
 export default function Leaves() {
   const session = getSession();
@@ -80,6 +81,7 @@ export default function Leaves() {
   const [search, setSearch] = useState<string>("");
 
   // Modals
+  const [detailLeave, setDetailLeave] = useState<LeaveRecord | null>(null);
   const [showApplyModal, setShowApplyModal] = useState<boolean>(false);
   const [showPolicyModal, setShowPolicyModal] = useState<boolean>(false);
   const [rejectModalState, setRejectModalState] = useState<{
@@ -194,6 +196,7 @@ export default function Leaves() {
     setActionLoadingId(leaveId);
     try {
       await cancelMyLeave(leaveId);
+      setDetailLeave(null);
       setFeedback({
         type: "success",
         message: "Your leave application has been cancelled.",
@@ -215,6 +218,7 @@ export default function Leaves() {
     setActionLoadingId(leaveId);
     try {
       const updated = await reviewLeave(leaveId, { action: "APPROVE" });
+      setDetailLeave(null);
       const lwpDays = Number(updated?.lwpDays ?? 0);
       const paidDays = Number(updated?.paidDays ?? 0);
       setFeedback({
@@ -251,6 +255,7 @@ export default function Leaves() {
         type: "success",
         message: "Leave request has been rejected.",
       });
+      setDetailLeave(null);
       setRejectModalState(null);
       setRejectRemarks("");
       loadRecords();
@@ -684,7 +689,11 @@ export default function Leaves() {
                 const isProcessing = actionLoadingId === leave.id;
 
                 return (
-                  <div key={leave.id} className="space-y-3 p-4">
+                  <div
+                    key={leave.id}
+                    onClick={() => setDetailLeave(leave)}
+                    className="space-y-3 p-4 cursor-pointer hover:bg-slate-50/70 transition"
+                  >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-[11px] text-slate-400">
@@ -754,6 +763,38 @@ export default function Leaves() {
                       <p className="text-xs leading-relaxed text-slate-700">
                         {leave.reason}
                       </p>
+                      {(leave.handoverEmployee || leave.handoverNotes) && (
+                        <div className="mt-1.5 rounded-lg border border-blue-100 bg-blue-50/50 px-2.5 py-1.5 text-[11px] text-slate-700 space-y-0.5">
+                          {leave.handoverEmployee && (
+                            <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-800">
+                              <UserCheck size={12} className="text-blue-600 shrink-0" />
+                              <span>Handover: {leave.handoverEmployee.name}</span>
+                              {leave.handoverEmployee.employeeProfile?.employeeCode && (
+                                <span className="font-mono text-[10px] text-blue-700">
+                                  ({leave.handoverEmployee.employeeProfile.employeeCode})
+                                </span>
+                              )}
+                              {(leave.handoverEmployee.employeeProfile?.designation?.name ||
+                                leave.handoverEmployee.employeeProfile?.department?.name) && (
+                                <span className="font-normal text-slate-500">
+                                  •{" "}
+                                  {[
+                                    leave.handoverEmployee.employeeProfile?.designation?.name,
+                                    leave.handoverEmployee.employeeProfile?.department?.name,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" / ")}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          {leave.handoverNotes && (
+                            <p className="text-[11px] text-slate-600 leading-snug">
+                              {leave.handoverNotes}
+                            </p>
+                          )}
+                        </div>
+                      )}
                       {leave.rejectionReason && (
                         <div className="mt-1 rounded-md border border-rose-100 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700">
                           Rejection Note: {leave.rejectionReason}
@@ -779,7 +820,10 @@ export default function Leaves() {
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
+                    <div
+                      className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-2.5"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       {leave.documentName && (
                         <button
                           type="button"
@@ -870,7 +914,11 @@ export default function Leaves() {
                   const isProcessing = actionLoadingId === leave.id;
 
                   return (
-                    <tr key={leave.id} className="hover:bg-slate-50/60 transition">
+                    <tr
+                      key={leave.id}
+                      onClick={() => setDetailLeave(leave)}
+                      className="hover:bg-slate-50/80 transition cursor-pointer"
+                    >
                       <td className="py-3.5 px-4 text-slate-400 font-mono">
                         {(page - 1) * 15 + idx + 1}
                       </td>
@@ -930,7 +978,10 @@ export default function Leaves() {
                           <div className="mt-1.5 flex items-center">
                             <button
                               type="button"
-                              onClick={() => handleOpenDocument(leave)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenDocument(leave);
+                              }}
                               className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border transition cursor-pointer ${
                                 leave.leaveType === "SICK"
                                   ? "bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100 hover:border-rose-300"
@@ -959,6 +1010,37 @@ export default function Leaves() {
                         <p className="text-slate-700 line-clamp-2 leading-relaxed">
                           {leave.reason}
                         </p>
+                        {(leave.handoverEmployee || leave.handoverNotes) && (
+                          <div className="mt-1.5 rounded-lg border border-blue-100 bg-blue-50/50 px-2.5 py-1.5 text-[11px] text-slate-700 space-y-0.5">
+                            {leave.handoverEmployee && (
+                              <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-800">
+                                <UserCheck size={12} className="text-blue-600 shrink-0" />
+                                <span>Handover: {leave.handoverEmployee.name}</span>
+                                {leave.handoverEmployee.employeeProfile?.employeeCode && (
+                                  <span className="font-mono text-[10px] text-blue-700">
+                                    ({leave.handoverEmployee.employeeProfile.employeeCode})
+                                  </span>
+                                )}
+                                {(leave.handoverEmployee.phones?.[0] ||
+                                  leave.handoverEmployee.phone ||
+                                  leave.handoverEmployee.email) && (
+                                  <span className="font-normal text-slate-500">
+                                    •{" "}
+                                    {leave.handoverEmployee.phones?.[0]
+                                      ? `${leave.handoverEmployee.phones[0].dialCode} ${leave.handoverEmployee.phones[0].number}`
+                                      : leave.handoverEmployee.phone ||
+                                        leave.handoverEmployee.email}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {leave.handoverNotes && (
+                              <p className="text-[11px] text-slate-600 line-clamp-2 leading-snug">
+                                {leave.handoverNotes}
+                              </p>
+                            )}
+                          </div>
+                        )}
                         {leave.rejectionReason && (
                           <div className="mt-1 text-[11px] font-medium text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-100">
                             Rejection Note: {leave.rejectionReason}
@@ -1013,7 +1095,10 @@ export default function Leaves() {
                       )}
 
                       {/* Action Buttons */}
-                      <td className="py-3.5 px-4 text-right">
+                      <td
+                        className="py-3.5 px-4 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         {activeTab === "my" ? (
                           <div className="flex items-center justify-end gap-2">
                             {leave.documentName && (
@@ -1135,6 +1220,23 @@ export default function Leaves() {
           </div>
         )}
       </div>
+
+      {/* Leave Details Modal */}
+      <LeaveDetailDialog
+        leave={detailLeave}
+        mode={activeTab}
+        actionLoadingId={actionLoadingId}
+        onClose={() => setDetailLeave(null)}
+        onOpenDocument={handleOpenDocument}
+        onCancel={handleCancelLeave}
+        onApprove={handleApprove}
+        onReject={(l) =>
+          setRejectModalState({
+            leaveId: l.id,
+            employeeName: l.user?.name || "Employee",
+          })
+        }
+      />
 
       {/* Apply Leave Modal */}
       <ApplyLeaveModal

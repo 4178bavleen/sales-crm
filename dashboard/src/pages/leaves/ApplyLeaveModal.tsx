@@ -16,6 +16,11 @@ import {
   Trash2,
   CheckCircle2,
   ChevronDown,
+  UserCheck,
+  Mail,
+  Phone,
+  Building2,
+  Briefcase,
 } from "lucide-react";
 import {
   LEAVE_TYPES,
@@ -23,6 +28,7 @@ import {
   type LeaveRecord,
   type LeavePolicy,
   type LeavePreviewResponse,
+  type HandoverEmployeeOption,
 } from "../../types/leave";
 import {
   applyLeave,
@@ -30,6 +36,7 @@ import {
   getLeaveTypeDetails,
   fetchActiveLeavePolicies,
   fetchLeavePreview,
+  fetchHandoverEmployees,
 } from "../../lib/leaves";
 
 function getCategoryPillIcon(code: string, name: string) {
@@ -62,6 +69,12 @@ export default function ApplyLeaveModal({
     new Date().toISOString().slice(0, 10),
   );
   const [reason, setReason] = useState<string>("");
+  const [handoverEmployees, setHandoverEmployees] = useState<
+    HandoverEmployeeOption[]
+  >([]);
+  const [handoverLoading, setHandoverLoading] = useState<boolean>(false);
+  const [handoverEmployeeId, setHandoverEmployeeId] = useState<string>("");
+  const [handoverNotes, setHandoverNotes] = useState<string>("");
   const [file, setFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
@@ -71,18 +84,39 @@ export default function ApplyLeaveModal({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      void fetchActiveLeavePolicies()
-        .then((data) => {
-          if (data && data.length > 0) {
-            setPolicies(data);
-            setLeaveType(data[0].code);
-          }
-        })
-        .catch((err) => {
-          console.error("Failed to load active policies:", err);
-        });
-    }
+    if (!isOpen) return;
+    let cancelled = false;
+
+    void fetchActiveLeavePolicies()
+      .then((data) => {
+        if (!cancelled && data && data.length > 0) {
+          setPolicies(data);
+          setLeaveType(data[0].code);
+        }
+      })
+      .catch((err) => {
+        console.error("Failed to load active policies:", err);
+      });
+
+    void Promise.resolve()
+      .then(() => {
+        if (!cancelled) setHandoverLoading(true);
+        return fetchHandoverEmployees();
+      })
+      .then((employees) => {
+        if (!cancelled) setHandoverEmployees(employees);
+      })
+      .catch((err) => {
+        console.error("Failed to load handover employees:", err);
+        if (!cancelled) setHandoverEmployees([]);
+      })
+      .finally(() => {
+        if (!cancelled) setHandoverLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen]);
 
   useEffect(() => {
@@ -125,6 +159,15 @@ export default function ApplyLeaveModal({
       : "Upload supporting documentation (PDF, PNG, JPG up to 10MB)");
 
   const daysCount = calculateDaysBetween(startDate, endDate);
+  const selectedHandoverEmployee =
+    handoverEmployees.find((emp) => String(emp.id) === handoverEmployeeId) ||
+    null;
+
+  const getEmployeePhone = (emp: HandoverEmployeeOption) => {
+    const primary = emp.phones?.[0];
+    if (primary) return `${primary.dialCode} ${primary.number}`;
+    return emp.phone || null;
+  };
 
   const handleClose = () => {
     if (loading) return;
@@ -181,6 +224,23 @@ export default function ApplyLeaveModal({
       return;
     }
 
+    const parsedHandoverId = Number(handoverEmployeeId);
+    if (
+      !parsedHandoverId ||
+      !Number.isInteger(parsedHandoverId) ||
+      parsedHandoverId <= 0
+    ) {
+      setError("Please select a handover employee for your leave request.");
+      return;
+    }
+
+    if (!handoverNotes.trim() || handoverNotes.trim().length < 3) {
+      setError(
+        "Please provide handover details (tasks/responsibilities) of at least 3 characters.",
+      );
+      return;
+    }
+
     setLoading(true);
     try {
       const payload: ApplyLeavePayload = {
@@ -188,10 +248,14 @@ export default function ApplyLeaveModal({
         startDate,
         endDate,
         reason: reason.trim(),
+        handoverEmployeeId: parsedHandoverId,
+        handoverNotes: handoverNotes.trim(),
         document: file,
       };
       const created = await applyLeave(payload);
       setReason("");
+      setHandoverEmployeeId("");
+      setHandoverNotes("");
       setFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
       onSuccess(created);
@@ -482,6 +546,135 @@ export default function ApplyLeaveModal({
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 transition resize-none"
                 required
               />
+            </div>
+
+            {/* Mandatory Handover Details (Employee Details) */}
+            <div className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 uppercase tracking-wider">
+                  <UserCheck className="h-3.5 w-3.5 text-[#1d61e7]" />
+                  <span>
+                    Handover Details (Employee Details){" "}
+                    <span className="text-rose-500">*</span>
+                  </span>
+                </label>
+                <span className="text-[10px] font-semibold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-100">
+                  Mandatory
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Handover Employee <span className="text-rose-500">*</span>
+                </label>
+                <div className="relative">
+                  <select
+                    value={handoverEmployeeId}
+                    onChange={(e) => setHandoverEmployeeId(e.target.value)}
+                    disabled={handoverLoading}
+                    className="w-full appearance-none rounded-xl border border-slate-200 bg-white pl-3.5 pr-10 py-2.5 text-xs font-semibold text-slate-900 shadow-xs focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 transition cursor-pointer disabled:opacity-60"
+                    required
+                  >
+                    <option value="">
+                      {handoverLoading
+                        ? "Loading employees..."
+                        : handoverEmployees.length === 0
+                          ? "No eligible employees available"
+                          : "Select colleague taking over responsibilities..."}
+                    </option>
+                    {handoverEmployees.map((emp) => {
+                      const code = emp.employeeProfile?.employeeCode
+                        ? ` (${emp.employeeProfile.employeeCode})`
+                        : "";
+                      const roleOrDesig =
+                        emp.employeeProfile?.designation?.name ||
+                        emp.employeeProfile?.designationTitle ||
+                        emp.role?.name;
+                      const dept = emp.employeeProfile?.department?.name;
+                      const meta = [roleOrDesig, dept].filter(Boolean).join(" • ");
+                      return (
+                        <option key={emp.id} value={String(emp.id)}>
+                          {emp.name}
+                          {code}
+                          {meta ? ` — ${meta}` : ""}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
+                </div>
+                {!handoverLoading && handoverEmployees.length === 0 && (
+                  <p className="mt-1.5 text-[11px] text-amber-700 font-medium">
+                    No other active employee accounts were found. Please contact HR/Admin to add colleagues before submitting.
+                  </p>
+                )}
+              </div>
+
+              {selectedHandoverEmployee && (
+                <div className="rounded-xl border border-blue-100 bg-white p-3 text-[11px] text-slate-700 space-y-1.5 shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-slate-900">
+                      {selectedHandoverEmployee.name}
+                    </span>
+                    {selectedHandoverEmployee.employeeProfile?.employeeCode && (
+                      <span className="font-mono text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-md">
+                        {selectedHandoverEmployee.employeeProfile.employeeCode}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-600">
+                    {(selectedHandoverEmployee.employeeProfile?.designation?.name ||
+                      selectedHandoverEmployee.employeeProfile?.designationTitle ||
+                      selectedHandoverEmployee.role?.name) && (
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Briefcase className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <span className="truncate">
+                          {selectedHandoverEmployee.employeeProfile?.designation?.name ||
+                            selectedHandoverEmployee.employeeProfile?.designationTitle ||
+                            selectedHandoverEmployee.role?.name}
+                        </span>
+                      </div>
+                    )}
+                    {selectedHandoverEmployee.employeeProfile?.department?.name && (
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Building2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <span className="truncate">
+                          {selectedHandoverEmployee.employeeProfile.department.name}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Mail className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                      <span className="truncate">
+                        {selectedHandoverEmployee.employeeProfile?.officialMail ||
+                          selectedHandoverEmployee.email}
+                      </span>
+                    </div>
+                    {getEmployeePhone(selectedHandoverEmployee) && (
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Phone className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <span className="truncate">
+                          {getEmployeePhone(selectedHandoverEmployee)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Handover Tasks & Responsibilities <span className="text-rose-500">*</span>
+                </label>
+                <textarea
+                  rows={2}
+                  value={handoverNotes}
+                  onChange={(e) => setHandoverNotes(e.target.value)}
+                  placeholder="Specify tasks, active leads/clients, or responsibilities handed over during your absence..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 transition resize-none"
+                  required
+                />
+              </div>
             </div>
 
             {/* Document / Medical Prescription Upload */}

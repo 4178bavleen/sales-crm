@@ -449,17 +449,28 @@ export default function InvoiceView() {
                     })}
                   </span>
                 </div>
-                <div className="flex justify-between md:justify-end gap-6 text-slate-600">
-                  <span className="font-medium text-slate-400">GST Tax Mode:</span>
-                  <span className="font-semibold text-slate-800 font-mono text-xs">
-                    {invoice.taxType === 'EXEMPT' ? 'Exempt / Non-GST' : invoice.taxType.replace('_', ' ')}
-                  </span>
-                </div>
+                {invoice.taxType !== 'EXEMPT' && (Number(invoice.taxAmount) > 0 || (invoice.items || []).some((it) => Number(it.taxPercent) > 0)) && (
+                  <div className="flex justify-between md:justify-end gap-6 text-slate-600">
+                    <span className="font-medium text-slate-400">GST Tax Mode:</span>
+                    <span className="font-semibold text-slate-800 font-mono text-xs">
+                      {invoice.taxType.replace('_', ' ')}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
 
           {/* Line Items Table */}
+          {(() => {
+            const hasTax =
+              invoice.taxType !== 'EXEMPT' &&
+              (Number(invoice.taxAmount) > 0 ||
+                (invoice.items || []).some((it) => Number(it.taxPercent) > 0));
+            const hasDiscount = (invoice.items || []).some(
+              (it) => Number(it.discountPercent) > 0
+            );
+            return (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
@@ -469,8 +480,8 @@ export default function InvoiceView() {
                   <th className="py-3 px-3 text-center">HSN CODE</th>
                   <th className="py-3 px-3 text-center">Qty</th>
                   <th className="py-3 px-4 text-right">Unit Price</th>
-                  <th className="py-3 px-3 text-center">Disc %</th>
-                  <th className="py-3 px-3 text-center">GST %</th>
+                  {hasDiscount && <th className="py-3 px-3 text-center">Disc %</th>}
+                  {hasTax && <th className="py-3 px-3 text-center">GST %</th>}
                   <th className="py-3 px-4 text-right">Amount ({invoice.currency || '₹'})</th>
                 </tr>
               </thead>
@@ -489,8 +500,12 @@ export default function InvoiceView() {
                     <td className="py-4 px-4 text-right font-mono text-slate-700">
                       {formatCurrency(item.unitPrice)}
                     </td>
-                    <td className="py-4 px-3 text-center text-slate-500">{Number(item.discountPercent)}%</td>
-                    <td className="py-4 px-3 text-center text-slate-500">{Number(item.taxPercent)}%</td>
+                    {hasDiscount && (
+                      <td className="py-4 px-3 text-center text-slate-500">{Number(item.discountPercent)}%</td>
+                    )}
+                    {hasTax && (
+                      <td className="py-4 px-3 text-center text-slate-500">{Number(item.taxPercent)}%</td>
+                    )}
                     <td className="py-4 px-4 text-right font-bold text-slate-900 font-mono">
                       {formatCurrency(item.lineTotal)}
                     </td>
@@ -499,6 +514,8 @@ export default function InvoiceView() {
               </tbody>
             </table>
           </div>
+            );
+          })()}
 
           {/* VIS Template Footer */}
           <div className="pt-6 border-t border-slate-200 space-y-6">
@@ -540,14 +557,14 @@ export default function InvoiceView() {
                   </span>
                 </div>
 
-                <div className="flex justify-between md:justify-end md:gap-8 text-slate-700 py-0.5">
-                  <span className="font-medium">Discount:</span>
-                  <span className="font-semibold font-mono">
-                    {Number(invoice.totalDiscount) > 0 && Number(invoice.subtotal) > 0
-                      ? `${((Number(invoice.totalDiscount) / Number(invoice.subtotal)) * 100).toFixed(2)}%`
-                      : '0.00%'}
-                  </span>
-                </div>
+                {Number(invoice.totalDiscount) > 0 && Number(invoice.subtotal) > 0 && (
+                  <div className="flex justify-between md:justify-end md:gap-8 text-slate-700 py-0.5">
+                    <span className="font-medium">Discount:</span>
+                    <span className="font-semibold font-mono">
+                      {`${((Number(invoice.totalDiscount) / Number(invoice.subtotal)) * 100).toFixed(2)}%`}
+                    </span>
+                  </div>
+                )}
 
                 {invoice.taxType !== 'EXEMPT' && Number(invoice.taxAmount) > 0 && (() => {
                   const taxableRates = Array.from(

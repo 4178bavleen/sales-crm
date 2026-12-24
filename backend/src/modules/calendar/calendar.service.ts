@@ -167,19 +167,204 @@ export async function listCalendarEvents(filters: ListCalendarEventsInput) {
   return { events, summary }
 }
 
+export type CelebrationType = 'BIRTHDAY' | 'WORK_ANNIVERSARY'
+
+export interface CalendarCelebrationItem {
+  id: string
+  userId: number
+  name: string
+  type: CelebrationType
+  date: string
+  daysUntil: number
+  yearsCompleted: number | null
+  avatarPath: string | null
+  designation: string | null
+  department: string | null
+  roleName: string | null
+}
+
+function getTodayDateString(now: Date): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now)
+  } catch {
+    return now.toISOString().slice(0, 10)
+  }
+}
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+}
+
+function formatYearMonthDay(year: number, month: number, day: number): string {
+  const safeDay = month === 2 && day === 29 && !isLeapYear(year) ? 28 : day
+  return `${year}-${String(month).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`
+}
+
+function diffDaysBetweenDateStrings(fromDateStr: string, toDateStr: string): number {
+  const fromMs = parseDateOnly(fromDateStr).getTime()
+  const toMs = parseDateOnly(toDateStr).getTime()
+  return Math.round((toMs - fromMs) / 86_400_000)
+}
+
+interface CelebrationEmployeeRow {
+  id: number
+  name: string
+  joiningDate: Date | null
+  role: { name: string } | null
+  employeeProfile: {
+    dateOfBirth: Date | null
+    avatarPath: string | null
+    designationTitle: string | null
+    designation: { name: string } | null
+    department: { name: string } | null
+  } | null
+}
+
+function buildCelebrations(
+  employees: CelebrationEmployeeRow[],
+  todayStr: string,
+  targetYear: number,
+  windowDays = 60,
+): {
+  upcomingCelebrations: CalendarCelebrationItem[]
+  yearCelebrations: CalendarCelebrationItem[]
+} {
+  const todayYear = Number(todayStr.slice(0, 4))
+  const upcomingCelebrations: CalendarCelebrationItem[] = []
+  const yearCelebrations: CalendarCelebrationItem[] = []
+
+  const pushNextUpcoming = (
+    emp: CelebrationEmployeeRow,
+    sourceDate: Date,
+    type: CelebrationType,
+  ) => {
+    const srcYear = sourceDate.getUTCFullYear()
+    const srcMonth = sourceDate.getUTCMonth() + 1
+    const srcDay = sourceDate.getUTCDate()
+
+    let occYear = todayYear
+    let occDate = formatYearMonthDay(occYear, srcMonth, srcDay)
+    if (occDate < todayStr) {
+      occYear += 1
+      occDate = formatYearMonthDay(occYear, srcMonth, srcDay)
+    }
+
+    if (type === 'WORK_ANNIVERSARY' && occYear <= srcYear) {
+      return
+    }
+
+    const daysUntil = diffDaysBetweenDateStrings(todayStr, occDate)
+    if (daysUntil < 0 || daysUntil > windowDays) return
+
+    const designation =
+      emp.employeeProfile?.designationTitle ||
+      emp.employeeProfile?.designation?.name ||
+      null
+
+    upcomingCelebrations.push({
+      id: `${type === 'BIRTHDAY' ? 'bday' : 'anniv'}-${emp.id}-${occDate}`,
+      userId: emp.id,
+      name: emp.name,
+      type,
+      date: occDate,
+      daysUntil,
+      yearsCompleted: type === 'WORK_ANNIVERSARY' ? occYear - srcYear : null,
+      avatarPath: emp.employeeProfile?.avatarPath ?? null,
+      designation,
+      department: emp.employeeProfile?.department?.name ?? null,
+      roleName: emp.role?.name ?? null,
+    })
+  }
+
+  const pushForCalendarYearWindow = (
+    emp: CelebrationEmployeeRow,
+    sourceDate: Date,
+    type: CelebrationType,
+  ) => {
+    const srcYear = sourceDate.getUTCFullYear()
+    const srcMonth = sourceDate.getUTCMonth() + 1
+    const srcDay = sourceDate.getUTCDate()
+
+    const candidateYears = [targetYear - 1, targetYear, targetYear + 1]
+    const windowStart = `${targetYear - 1}-12-24`
+    const windowEnd = `${targetYear + 1}-01-07`
+
+    for (const yr of candidateYears) {
+      if (type === 'WORK_ANNIVERSARY' && yr <= srcYear) {
+        continue
+      }
+      const occDate = formatYearMonthDay(yr, srcMonth, srcDay)
+      if (occDate < windowStart || occDate > windowEnd) {
+        continue
+      }
+
+      const designation =
+        emp.employeeProfile?.designationTitle ||
+        emp.employeeProfile?.designation?.name ||
+        null
+
+      yearCelebrations.push({
+        id: `yr-${type === 'BIRTHDAY' ? 'bday' : 'anniv'}-${emp.id}-${occDate}`,
+        userId: emp.id,
+        name: emp.name,
+        type,
+        date: occDate,
+        daysUntil: diffDaysBetweenDateStrings(todayStr, occDate),
+        yearsCompleted: type === 'WORK_ANNIVERSARY' ? yr - srcYear : null,
+        avatarPath: emp.employeeProfile?.avatarPath ?? null,
+        designation,
+        department: emp.employeeProfile?.department?.name ?? null,
+        roleName: emp.role?.name ?? null,
+      })
+    }
+  }
+
+  for (const emp of employees) {
+    const dob = emp.employeeProfile?.dateOfBirth
+    if (dob) {
+      pushNextUpcoming(emp, dob, 'BIRTHDAY')
+      pushForCalendarYearWindow(emp, dob, 'BIRTHDAY')
+    }
+    if (emp.joiningDate) {
+      pushNextUpcoming(emp, emp.joiningDate, 'WORK_ANNIVERSARY')
+      pushForCalendarYearWindow(emp, emp.joiningDate, 'WORK_ANNIVERSARY')
+    }
+  }
+
+  const sortCelebrations = (a: CalendarCelebrationItem, b: CalendarCelebrationItem) => {
+    if (a.daysUntil !== b.daysUntil) return a.daysUntil - b.daysUntil
+    if (a.type !== b.type) return a.type === 'BIRTHDAY' ? -1 : 1
+    return a.name.localeCompare(b.name)
+  }
+
+  upcomingCelebrations.sort(sortCelebrations)
+  yearCelebrations.sort((a, b) => {
+    if (a.date !== b.date) return a.date.localeCompare(b.date)
+    if (a.type !== b.type) return a.type === 'BIRTHDAY' ? -1 : 1
+    return a.name.localeCompare(b.name)
+  })
+
+  return { upcomingCelebrations, yearCelebrations }
+}
+
 export async function getCalendarOverviewForUser(
   userId: number,
   year?: number,
   month?: number,
 ) {
   const now = new Date()
-  const targetYear = year ?? now.getUTCFullYear()
-  const todayStr = now.toISOString().slice(0, 10)
+  const todayStr = getTodayDateString(now)
+  const targetYear = year ?? Number(todayStr.slice(0, 4))
 
   const yearStart = new Date(`${targetYear}-01-01T00:00:00.000Z`)
   const yearEnd = new Date(`${targetYear}-12-31T00:00:00.000Z`)
 
-  const [yearEventsRaw, upcomingRaw, myApprovedLeavesRaw] = await Promise.all([
+  const [yearEventsRaw, upcomingRaw, myApprovedLeavesRaw, celebrationUsersRaw] = await Promise.all([
     prisma.calendarEvent.findMany({
       where: {
         OR: [
@@ -220,6 +405,31 @@ export async function getCalendarOverviewForUser(
         policy: { select: { name: true, isPaid: true } },
       },
     }),
+    prisma.user.findMany({
+      where: {
+        isActive: true,
+        deletedAt: null,
+        OR: [
+          { joiningDate: { not: null } },
+          { employeeProfile: { is: { dateOfBirth: { not: null } } } },
+        ],
+      },
+      select: {
+        id: true,
+        name: true,
+        joiningDate: true,
+        role: { select: { name: true } },
+        employeeProfile: {
+          select: {
+            dateOfBirth: true,
+            avatarPath: true,
+            designationTitle: true,
+            designation: { select: { name: true } },
+            department: { select: { name: true } },
+          },
+        },
+      },
+    }),
   ])
 
   const yearEvents = yearEventsRaw.map(serializeCalendarEvent)
@@ -245,6 +455,13 @@ export async function getCalendarOverviewForUser(
     reason: lv.reason ?? null,
   }))
 
+  const { upcomingCelebrations, yearCelebrations } = buildCelebrations(
+    celebrationUsersRaw,
+    todayStr,
+    targetYear,
+    60,
+  )
+
   return {
     year: targetYear,
     month: month ?? null,
@@ -252,6 +469,8 @@ export async function getCalendarOverviewForUser(
     monthEvents,
     upcomingHolidays: upcomingRaw.map(serializeCalendarEvent),
     myApprovedLeaves,
+    upcomingCelebrations,
+    yearCelebrations,
   }
 }
 

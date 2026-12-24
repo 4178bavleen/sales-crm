@@ -175,6 +175,17 @@ export const ENDPOINTS = {
     delete: (id: number) => `/notifications/${id}`,
   },
 
+  messages: {
+    options: "/messages/options",
+    unreadCount: "/messages/unread-count",
+    conversations: "/messages/conversations",
+    direct: "/messages/direct",
+    conversationById: (id: number) => `/messages/conversations/${id}`,
+    send: (id: number) => `/messages/conversations/${id}/messages`,
+    markRead: (id: number) => `/messages/conversations/${id}/read`,
+    deleteMessage: (messageId: number) => `/messages/${messageId}`,
+  },
+
   customers: {
     list: "/customers",
     options: "/customers/options",
@@ -269,6 +280,7 @@ export const ENDPOINTS = {
     my: "/leaves/my",
     myStats: "/leaves/my/stats",
     myPreview: "/leaves/my/preview",
+    handoverOptions: "/leaves/handover-options",
     apply: "/leaves/my",
     cancel: (id: number) => `/leaves/my/${id}/cancel`,
     list: "/leaves",

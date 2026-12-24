@@ -13,6 +13,7 @@ import type {
   LeavePolicy,
   CreateLeavePolicyPayload,
   UpdateLeavePolicyPayload,
+  HandoverEmployeeOption,
 } from "../types/leave";
 
 function authToken(): string {
@@ -73,6 +74,14 @@ export async function fetchLeavePreview(
   );
 }
 
+export async function fetchHandoverEmployees(): Promise<HandoverEmployeeOption[]> {
+  const res = await request<{ employees: HandoverEmployeeOption[] }>(
+    ENDPOINTS.leaves.handoverOptions,
+    { token: authToken() },
+  );
+  return res.employees || [];
+}
+
 export async function applyLeave(payload: ApplyLeavePayload): Promise<LeaveRecord> {
   if (payload.document) {
     const formData = new FormData();
@@ -80,6 +89,8 @@ export async function applyLeave(payload: ApplyLeavePayload): Promise<LeaveRecor
     formData.append("startDate", payload.startDate);
     formData.append("endDate", payload.endDate);
     formData.append("reason", payload.reason);
+    formData.append("handoverEmployeeId", String(payload.handoverEmployeeId));
+    formData.append("handoverNotes", payload.handoverNotes);
     formData.append("document", payload.document);
 
     const token = authToken();
@@ -114,6 +125,8 @@ export async function applyLeave(payload: ApplyLeavePayload): Promise<LeaveRecor
       startDate: payload.startDate,
       endDate: payload.endDate,
       reason: payload.reason,
+      handoverEmployeeId: payload.handoverEmployeeId,
+      handoverNotes: payload.handoverNotes,
     },
     token: authToken(),
   });

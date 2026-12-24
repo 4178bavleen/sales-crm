@@ -1821,9 +1821,7 @@ export default function Settings() {
                 </div>
               </div>
 
-              <p className="text-[11px] text-slate-500">
-                Create a free Turnstile widget in your Cloudflare Dashboard under <strong>Turnstile → Add Widget</strong> and add your portal domain (and <code>localhost</code> for local testing) to Allowed Hostnames.
-              </p>
+         
             </div>
 
             {/* Multi-Factor Authentication (Email OTP) Card */}

@@ -80,6 +80,25 @@ export type LeaveApprover = {
   email: string;
 };
 
+export type HandoverEmployeeOption = {
+  id: number;
+  name: string;
+  email: string;
+  phone?: string | null;
+  role?: { name: string };
+  phones?: Array<{
+    dialCode: string;
+    number: string;
+  }>;
+  employeeProfile?: {
+    employeeCode: string | null;
+    officialMail?: string | null;
+    designationTitle?: string | null;
+    department?: { name: string } | null;
+    designation?: { name: string } | null;
+  } | null;
+};
+
 export type LeaveRecord = {
   id: number;
   userId: number;
@@ -98,6 +117,9 @@ export type LeaveRecord = {
     warningMessage: string | null;
   };
   reason: string;
+  handoverEmployeeId?: number | null;
+  handoverNotes?: string | null;
+  handoverEmployee?: HandoverEmployeeOption | null;
   documentPath?: string | null;
   documentName?: string | null;
   documentType?: string | null;
@@ -161,6 +183,8 @@ export type ApplyLeavePayload = {
   startDate: string;
   endDate: string;
   reason: string;
+  handoverEmployeeId: number;
+  handoverNotes: string;
   document?: File | null;
 };
 

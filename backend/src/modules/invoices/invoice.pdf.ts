@@ -378,6 +378,10 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
   const msmeBadgeBuffer = resolveAssetBuffer('msme-iso-badge.png')
   const authSignatoryBuffer = resolveAssetBuffer('auth-signatory.png')
 
+  const hasTax =
+    data.taxType !== 'EXEMPT' &&
+    (data.taxAmount > 0 || data.items.some((it) => Number(it.taxPercent) > 0))
+
   return new Promise((resolve, reject) => {
     try {
       const doc = new PDFDocument({
@@ -386,7 +390,7 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
         info: {
           Title: `Invoice - ${data.invoiceNumber}`,
           Author: data.settings.companyName || 'Vibrantick Infotech Solutions',
-          Subject: `Tax Invoice ${data.invoiceNumber}`,
+          Subject: `${hasTax ? 'Tax ' : ''}Invoice ${data.invoiceNumber}`,
         },
       })
 
@@ -507,7 +511,9 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
       }
       addTimelineRow('Issue Date', formatInvoiceDate(data.issueDate))
       addTimelineRow('Due Date', formatInvoiceDate(data.dueDate))
-      addTimelineRow('GST Tax Mode', data.taxType === 'EXEMPT' ? 'Exempt / Non-GST' : data.taxType.replace('_', ' '))
+      if (hasTax) {
+        addTimelineRow('GST Tax Mode', data.taxType.replace('_', ' '))
+      }
 
       const clientSectionBottom = Math.max(clientCursorY, timeY) + 6
       doc.moveTo(40, clientSectionBottom).lineTo(555, clientSectionBottom).strokeColor('#f1f5f9').lineWidth(0.75).stroke()
@@ -517,29 +523,42 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
       // ==========================================
       // 3. LINE ITEMS TABLE (Solid Brand Accent Header Bar)
       // ==========================================
+      const hasItemDiscount = data.items.some((it) => Number(it.discountPercent) > 0)
       const tableTop = clientSectionBottom + 10
       const tableHeaderHeight = 20
+      const extraCols = (hasItemDiscount ? 1 : 0) + (hasTax ? 1 : 0)
+      const rateX = extraCols === 2 ? 316 : extraCols === 1 ? 360 : 404
+      const rateWidth = 60
+      const qtyX = rateX - 36
+      const hsnX = qtyX - 52
+      const descWidth = hsnX - 53
+      const discX = hasTax ? 380 : 424
+      const discWidth = 40
 
       // Table Header Bar (Original accent background with bold white text)
       doc.rect(40, tableTop, 515, tableHeaderHeight).fill(accent)
 
       doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff')
-      doc.text('ITEM & DESCRIPTION', 48, tableTop + 6, { width: 175 })
-      doc.text('HSN CODE', 228, tableTop + 6, { width: 48, align: 'center' })
-      doc.text('QTY', 280, tableTop + 6, { width: 32, align: 'center' })
-      doc.text(`RATE (${pdfCurr.label})`, 316, tableTop + 6, { width: 60, align: 'right' })
-      doc.text('DISC %', 380, tableTop + 6, { width: 40, align: 'center' })
-      doc.text('TAX %', 424, tableTop + 6, { width: 40, align: 'center' })
+      doc.text('ITEM & DESCRIPTION', 48, tableTop + 6, { width: descWidth })
+      doc.text('HSN CODE', hsnX, tableTop + 6, { width: 48, align: 'center' })
+      doc.text('QTY', qtyX, tableTop + 6, { width: 32, align: 'center' })
+      doc.text(`RATE (${pdfCurr.label})`, rateX, tableTop + 6, { width: rateWidth, align: 'right' })
+      if (hasItemDiscount) {
+        doc.text('DISC %', discX, tableTop + 6, { width: discWidth, align: 'center' })
+      }
+      if (hasTax) {
+        doc.text('TAX %', 424, tableTop + 6, { width: 40, align: 'center' })
+      }
       doc.text(`TOTAL (${pdfCurr.label})`, 468, tableTop + 6, { width: 79, align: 'right' })
 
       let itemY = tableTop + tableHeaderHeight + 1
       data.items.forEach((item, index) => {
         doc.font('Helvetica-Bold').fontSize(8.5)
-        const nameHeight = doc.heightOfString(item.itemName, { width: 175 })
+        const nameHeight = doc.heightOfString(item.itemName, { width: descWidth })
         let descHeight = 0
         if (item.description && item.description.trim()) {
           doc.font('Helvetica').fontSize(7.5)
-          descHeight = doc.heightOfString(item.description.trim(), { width: 175 }) + 1
+          descHeight = doc.heightOfString(item.description.trim(), { width: descWidth }) + 1
         }
         const rowHeight = Math.max(26, nameHeight + descHeight + 10)
 
@@ -550,31 +569,35 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
 
         // Name & Description
         doc.font('Helvetica-Bold').fontSize(8.5).fillColor(darkText)
-        doc.text(item.itemName, 48, itemY + 5, { width: 175 })
+        doc.text(item.itemName, 48, itemY + 5, { width: descWidth })
         if (item.description && item.description.trim()) {
           doc.font('Helvetica').fontSize(7.5).fillColor(mutedText)
-          doc.text(item.description.trim(), 48, itemY + 5 + nameHeight + 1, { width: 175 })
+          doc.text(item.description.trim(), 48, itemY + 5 + nameHeight + 1, { width: descWidth })
         }
 
         const midY = itemY + 6
         // HSN CODE
         doc.font('Helvetica').fontSize(8).fillColor(darkText)
-        doc.text(item.hsnCode?.trim() || '—', 228, midY, { width: 48, align: 'center' })
+        doc.text(item.hsnCode?.trim() || '—', hsnX, midY, { width: 48, align: 'center' })
 
         // Quantity
         doc.font('Helvetica').fontSize(8.5).fillColor(darkText)
-        doc.text(item.quantity.toString(), 280, midY, { width: 32, align: 'center' })
+        doc.text(item.quantity.toString(), qtyX, midY, { width: 32, align: 'center' })
         
         // Rate
-        doc.text(item.unitPrice.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 }), 316, midY, {
-          width: 60,
+        doc.text(item.unitPrice.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 }), rateX, midY, {
+          width: rateWidth,
           align: 'right',
         })
         
         // Discount & Tax
         doc.font('Helvetica').fontSize(8).fillColor('#64748b')
-        doc.text(`${item.discountPercent}%`, 380, midY, { width: 40, align: 'center' })
-        doc.text(`${item.taxPercent}%`, 424, midY, { width: 40, align: 'center' })
+        if (hasItemDiscount) {
+          doc.text(`${item.discountPercent}%`, discX, midY, { width: discWidth, align: 'center' })
+        }
+        if (hasTax) {
+          doc.text(`${item.taxPercent}%`, 424, midY, { width: 40, align: 'center' })
+        }
 
         // Total
         doc.font('Helvetica-Bold').fontSize(8.5).fillColor(darkText).text(item.lineTotal.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 }), 468, midY, {
@@ -648,12 +671,11 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
         tY += 13
       }
 
-      const discPct = data.totalDiscount > 0 && data.subtotal > 0
-        ? ((data.totalDiscount / data.subtotal) * 100).toFixed(2)
-        : '0.00'
-
       addTotalLine('Sub Total:', `RS. ${data.subtotal.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 })}/-`)
-      addTotalLine('Discount:', `${discPct}%`)
+      if (data.totalDiscount > 0 && data.subtotal > 0) {
+        const discPct = ((data.totalDiscount / data.subtotal) * 100).toFixed(2)
+        addTotalLine('Discount:', `${discPct}%`)
+      }
 
       if (data.taxType !== 'EXEMPT' && data.taxAmount > 0) {
         const taxableRates = Array.from(

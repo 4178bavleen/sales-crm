@@ -196,6 +196,7 @@ function buildContactUpdateData(contactDetails?: {
 function buildCompanyUpdateData(input: {
   email?: string | null
   phone?: string | null
+  industry?: string | null
   gstin?: string | null
   panNumber?: string | null
   address?: string | null
@@ -207,6 +208,7 @@ function buildCompanyUpdateData(input: {
 
   if (input.email !== undefined) data.email = normalizeEmail(input.email)
   if (input.phone !== undefined) data.phone = input.phone?.trim() || null
+  if (input.industry !== undefined) data.industry = input.industry?.trim() || null
   if (input.gstin !== undefined) data.gstin = normalizeUpper(input.gstin)
   if (input.panNumber !== undefined) data.panNumber = normalizeUpper(input.panNumber)
   if (input.address !== undefined) data.address = input.address?.trim() || null
@@ -339,8 +341,10 @@ export async function createCustomer(input: CreateCustomerInput) {
       companyId: created.companyId,
       primaryContactId: created.primaryContactId,
       ownerId: created.ownerId,
+      industry: created.company?.industry ?? null,
       gstin: created.company?.gstin ?? null,
       panNumber: created.company?.panNumber ?? null,
+      country: created.company?.country ?? null,
       phone: created.primaryContact?.phone ?? created.company?.phone ?? null,
       email: created.primaryContact?.email ?? created.company?.email ?? null,
     },
@@ -382,6 +386,10 @@ export async function listCustomers(input: ListCustomersInput) {
       { company: { panNumber: { contains: term, mode: 'insensitive' } } },
       { company: { phone: { contains: term, mode: 'insensitive' } } },
       { company: { email: { contains: term, mode: 'insensitive' } } },
+      { company: { address: { contains: term, mode: 'insensitive' } } },
+      { company: { city: { contains: term, mode: 'insensitive' } } },
+      { company: { state: { contains: term, mode: 'insensitive' } } },
+      { company: { country: { contains: term, mode: 'insensitive' } } },
       { primaryContact: { fullName: { contains: term, mode: 'insensitive' } } },
       { primaryContact: { email: { contains: term, mode: 'insensitive' } } },
       { primaryContact: { phone: { contains: term, mode: 'insensitive' } } },

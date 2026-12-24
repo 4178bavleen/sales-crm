@@ -30,6 +30,7 @@ import AddSalarySlip from "./pages/salary-slips/AddSalarySlip";
 import MyPayroll from "./pages/salary-slips/MyPayroll";
 import RolesAndPermissions from "./pages/permissions/RolesAndPermissions";
 import Notifications from "./pages/notifications/Notifications";
+import Messages from "./pages/messages/Messages";
 import AuditLogs from "./pages/audit-logs/AuditLogs";
 import Documents from "./pages/documents/Documents";
 import EmployeeDocuments from "./pages/employee-documents/EmployeeDocuments";
@@ -53,17 +54,48 @@ function HomeRedirect() {
   return <Navigate to={isAdmin ? "/dashboard" : "/calendar"} replace />;
 }
 
+const SIDEBAR_MINI_STORAGE_KEY = "salesflow.sidebar.mini";
+
+function loadSidebarMini(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_MINI_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
 /** The signed-in workspace: sidebar + topbar wrapped around the routed page. */
 function AppShell() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(loadSidebarMini);
   const closeMobileSidebar = useCallback(() => setMobileSidebarOpen(false), []);
   const openMobileSidebar = useCallback(() => setMobileSidebarOpen(true), []);
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_MINI_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage write errors
+      }
+      return next;
+    });
+  }, []);
 
   return (
     <div className="min-h-screen bg-[#f4f6f8] print:bg-white">
-      <Sidebar mobileOpen={mobileSidebarOpen} onMobileClose={closeMobileSidebar} />
+      <Sidebar
+        mobileOpen={mobileSidebarOpen}
+        onMobileClose={closeMobileSidebar}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={toggleSidebarCollapsed}
+      />
 
-      <div className="min-h-screen min-w-0 lg:ml-64 print:ml-0 flex flex-col">
+      <div
+        className={`min-h-screen min-w-0 print:ml-0 flex flex-col transition-[margin] duration-200 ${
+          sidebarCollapsed ? "lg:ml-[76px]" : "lg:ml-64"
+        }`}
+      >
         <Topbar onMenuClick={openMobileSidebar} />
 
         <main className="min-w-0 flex-1 p-4 md:p-6 lg:p-7 print:p-0">
@@ -91,6 +123,7 @@ function AppShell() {
             <Route path="/reports" element={<ProtectedRoute permission="reports.view"><Reports /></ProtectedRoute>} />
             <Route path="/calendar" element={<ProtectedRoute permission={["calendar.view", "tasks.view", "meetings.view"]}><Calendar /></ProtectedRoute>} />
             <Route path="/profile" element={<Profile />} />
+            <Route path="/messages" element={<ProtectedRoute permission="messages.view"><Messages /></ProtectedRoute>} />
             <Route path="/notifications" element={<Notifications />} />
             <Route path="/audit-logs" element={<ProtectedRoute adminOnly><AuditLogs /></ProtectedRoute>} />
             <Route path="/documents" element={<ProtectedRoute permission="documents.view"><Documents /></ProtectedRoute>} />

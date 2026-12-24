@@ -397,18 +397,6 @@ export default function InvoiceSettings() {
               )}
             </div>
 
-            <div className="space-y-1">
-              <label className="text-[11px] font-medium text-slate-500">
-                Or provide an image URL:
-              </label>
-              <input
-                type="text"
-                value={companyLogo || ''}
-                onChange={(e) => setCompanyLogo(e.target.value.trim() || null)}
-                placeholder="https://example.com/logo.png or data:image/png;base64,..."
-                className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d61e7] font-mono text-slate-700"
-              />
-            </div>
             <p className="text-[11px] text-slate-400">
               Supported formats: PNG, JPG, WebP, SVG. Recommended height: 40-80px with transparent background.
             </p>

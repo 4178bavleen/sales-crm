@@ -23,6 +23,7 @@ import {
   CalendarDays,
   CalendarCheck2,
   PhoneCall,
+  MessageSquare,
   BarChart3,
   Sparkles,
   Plus,
@@ -67,6 +68,7 @@ const CATEGORY_ICONS: Record<string, typeof Shield> = {
   activities: Activity,
   meetings: CalendarDays,
   calendar: CalendarDays,
+  messages: MessageSquare,
   attendance: CalendarCheck2,
   targets: Target,
   reports: BarChart3,
@@ -129,6 +131,8 @@ function formatCategoryTitle(category: string): string {
       return "Meetings";
     case "calendar":
       return "Calendar & Holidays";
+    case "messages":
+      return "Messages";
     case "activities":
       return "Activities";
     case "attendance":
@@ -188,6 +192,8 @@ function formatCategoryDesc(category: string): string {
       return "Client consultations, appointments, and calendar events";
     case "calendar":
       return "Company holidays, calendar events, and employee holiday visibility";
+    case "messages":
+      return "Direct 1-on-1 messaging between team members";
     case "activities":
       return "Call logs, notes, and interaction timeline entries";
     case "attendance":

@@ -18,6 +18,7 @@ import {
   deleteNotification,
   getNotificationMetadata,
 } from "../lib/notifications";
+import { fetchUnreadMessagesCount } from "../lib/messages";
 import { useSession } from "../lib/useSession";
 
 type ToastNotification = {
@@ -31,12 +32,14 @@ type ToastNotification = {
 
 type NotificationContextValue = {
   unreadCount: number;
+  unreadMessagesCount: number;
   notifications: NotificationItem[];
   loading: boolean;
   filter: "all" | "unread";
   setFilter: (filter: "all" | "unread") => void;
   refreshNotifications: (unreadOnly?: boolean) => Promise<void>;
   refreshUnreadCount: () => Promise<void>;
+  refreshUnreadMessagesCount: () => Promise<void>;
   markRead: (id: number) => Promise<void>;
   markAllRead: () => Promise<void>;
   removeNotification: (id: number) => Promise<void>;
@@ -50,6 +53,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const isAuthenticated = Boolean(session?.token);
 
   const [unreadCount, setUnreadCount] = useState<number>(0);
+  const [unreadMessagesCount, setUnreadMessagesCount] = useState<number>(0);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [filter, setFilter] = useState<"all" | "unread">("all");
@@ -78,6 +82,19 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     try {
       const count = await fetchUnreadCount();
       setUnreadCount(count);
+    } catch {
+      // Ignore background count errors
+    }
+  }, [isAuthenticated]);
+
+  const refreshUnreadMessagesCount = useCallback(async () => {
+    if (!isAuthenticated) {
+      setUnreadMessagesCount(0);
+      return;
+    }
+    try {
+      const count = await fetchUnreadMessagesCount();
+      setUnreadMessagesCount(count);
     } catch {
       // Ignore background count errors
     }
@@ -197,12 +214,14 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     if (!isAuthenticated) {
       setNotifications([]);
       setUnreadCount(0);
+      setUnreadMessagesCount(0);
       knownNotificationIds.current.clear();
       initialLoadDone.current = false;
       return;
     }
     void refreshNotifications();
-  }, [isAuthenticated, filter, refreshNotifications]);
+    void refreshUnreadMessagesCount();
+  }, [isAuthenticated, filter, refreshNotifications, refreshUnreadMessagesCount]);
 
   // Polling for updates (every 20s) and on window focus
   useEffect(() => {
@@ -220,11 +239,13 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           });
         })
         .catch(() => {});
+      void refreshUnreadMessagesCount();
     }, 20000);
 
     function onWindowFocus() {
       void refreshUnreadCount();
       void refreshNotifications();
+      void refreshUnreadMessagesCount();
     }
 
     window.addEventListener("focus", onWindowFocus);
@@ -236,18 +257,20 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         window.clearTimeout(toastTimeoutRef.current);
       }
     };
-  }, [isAuthenticated, refreshUnreadCount, refreshNotifications]);
+  }, [isAuthenticated, refreshUnreadCount, refreshNotifications, refreshUnreadMessagesCount]);
 
   return (
     <NotificationContext.Provider
       value={{
         unreadCount,
+        unreadMessagesCount,
         notifications,
         loading,
         filter,
         setFilter,
         refreshNotifications,
         refreshUnreadCount,
+        refreshUnreadMessagesCount,
         markRead,
         markAllRead,
         removeNotification,

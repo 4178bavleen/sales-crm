@@ -7,9 +7,7 @@ import {
   X,
   UserRound,
   Check,
-  AlertCircle,
   Factory,
-  ShieldCheck,
   MapPin,
   Phone,
   Mail,
@@ -18,9 +16,12 @@ import {
 } from "lucide-react";
 import type { CustomerFormValues } from "../../types/customer";
 import { CUSTOMER_OWNERS } from "../../types/customer";
+import { COMPANY_INDUSTRIES } from "../../types/company";
 import type { CustomerFormProps } from "../../types/customerForm";
 import {
+  COUNTRY_NAMES,
   INDIAN_STATE_NAMES,
+  findMatchingCountry,
   findMatchingState,
   getCitiesForState,
 } from "../../lib/locations";
@@ -31,6 +32,7 @@ function today() {
 
 const emptyValues: CustomerFormValues = {
   company: "",
+  industry: "",
   primaryContact: "",
   phone: "",
   email: "",
@@ -58,6 +60,7 @@ export default function CustomerForm({
     ? {
         ...values,
         company: values.company === "—" ? "" : values.company,
+        industry: values.industry || "",
         primaryContact: values.primaryContact === "—" ? "" : values.primaryContact,
         phone: values.phone || "",
         email: values.email || "",
@@ -71,11 +74,21 @@ export default function CustomerForm({
       }
     : emptyValues;
   const [form, setForm] = useState<CustomerFormValues>(initialValues);
+  const [customCountryMode, setCustomCountryMode] = useState<boolean>(() => {
+    const c = (initialValues.country || "").trim();
+    return Boolean(c) && !findMatchingCountry(c);
+  });
   const [customStateMode, setCustomStateMode] = useState<boolean>(() => {
+    const country = (initialValues.country || "").trim();
+    const matchedCountry = findMatchingCountry(country);
+    if (country && matchedCountry !== "India") return true;
     const s = (initialValues.state || "").trim();
     return Boolean(s) && !findMatchingState(s);
   });
   const [customCityMode, setCustomCityMode] = useState<boolean>(() => {
+    const country = (initialValues.country || "").trim();
+    const matchedCountry = findMatchingCountry(country);
+    if (country && matchedCountry !== "India") return true;
     const s = (initialValues.state || "").trim();
     const c = (initialValues.city || "").trim();
     if (!c) return false;
@@ -108,25 +121,25 @@ export default function CustomerForm({
   const emailInvalid =
     Boolean(trimmedEmail) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail);
 
-  // Find linked objects for real-time live preview
-  const selectedCompanyObj = companies.find(
-    (c) => c.name.toLowerCase() === (form.company || "").trim().toLowerCase()
-  );
-
   function handleCompanyChange(value: string) {
     const matched = companies.find(
       (c) => c.name.toLowerCase() === value.trim().toLowerCase()
     );
     if (matched) {
+      const nextCountry = form.country || matched.country || "";
+      const matchedCountryKey = findMatchingCountry(nextCountry);
+      const isIndiaOrEmpty = !nextCountry.trim() || matchedCountryKey === "India";
       const nextState = form.state || matched.state || "";
       const nextCity = form.city || matched.city || "";
       const matchedStateKey = findMatchingState(nextState);
       const cities = getCitiesForState(matchedStateKey);
-      setCustomStateMode(Boolean(nextState.trim()) && !matchedStateKey);
+      setCustomCountryMode(Boolean(nextCountry.trim()) && !matchedCountryKey);
+      setCustomStateMode(!isIndiaOrEmpty || (Boolean(nextState.trim()) && !matchedStateKey));
       setCustomCityMode(
-        Boolean(nextCity.trim()) &&
-          cities.length > 0 &&
-          !cities.some((item) => item.toLowerCase() === nextCity.trim().toLowerCase())
+        !isIndiaOrEmpty ||
+          (Boolean(nextCity.trim()) &&
+            cities.length > 0 &&
+            !cities.some((item) => item.toLowerCase() === nextCity.trim().toLowerCase()))
       );
     }
     setForm((previous) => ({
@@ -134,6 +147,7 @@ export default function CustomerForm({
       company: value,
       ...(matched
         ? {
+            industry: previous.industry || matched.industry || "",
             gstin: previous.gstin || matched.gstin || "",
             panNumber: previous.panNumber || matched.panNumber || "",
             phone: previous.phone || matched.phone || "",
@@ -147,15 +161,75 @@ export default function CustomerForm({
     }));
   }
 
-  const matchedStateOption = findMatchingState(form.state);
+  const matchedCountryOption = findMatchingCountry(form.country);
+  const isCustomCountry =
+    customCountryMode ||
+    (Boolean((form.country || "").trim()) && !matchedCountryOption);
+  const isIndiaOrUnselectedCountry =
+    !isCustomCountry && (!matchedCountryOption || matchedCountryOption === "India");
+
+  const matchedStateOption = isIndiaOrUnselectedCountry
+    ? findMatchingState(form.state)
+    : null;
   const availableCities = getCitiesForState(matchedStateOption);
-  const isCustomState = customStateMode || (Boolean((form.state || "").trim()) && !matchedStateOption);
+  const isCustomState =
+    !isIndiaOrUnselectedCountry ||
+    customStateMode ||
+    (Boolean((form.state || "").trim()) && !matchedStateOption);
   const isCustomCity =
     isCustomState ||
     customCityMode ||
     (Boolean((form.city || "").trim()) &&
       availableCities.length > 0 &&
       !availableCities.some((c) => c.toLowerCase() === (form.city || "").trim().toLowerCase()));
+
+  function handleCountrySelect(selected: string) {
+    if (selected === "__CUSTOM__") {
+      setCustomCountryMode(true);
+      setCustomStateMode(true);
+      setCustomCityMode(true);
+      setForm((prev) => ({
+        ...prev,
+        country: "",
+        ...(findMatchingState(prev.state) ? { state: "", city: "" } : {}),
+      }));
+      return;
+    }
+
+    setCustomCountryMode(false);
+    if (!selected) {
+      setCustomStateMode(false);
+      setCustomCityMode(false);
+      setForm((prev) => ({ ...prev, country: "" }));
+      return;
+    }
+
+    if (selected === "India") {
+      const matchedStateKey = findMatchingState(form.state);
+      const nextCities = getCitiesForState(matchedStateKey);
+      const keepCity =
+        Boolean(matchedStateKey) &&
+        Boolean(form.city) &&
+        nextCities.some((c) => c.toLowerCase() === form.city!.trim().toLowerCase());
+      setCustomStateMode(false);
+      setCustomCityMode(false);
+      setForm((prev) => ({
+        ...prev,
+        country: "India",
+        state: matchedStateKey ?? "",
+        city: keepCity ? prev.city : "",
+      }));
+      return;
+    }
+
+    setCustomStateMode(true);
+    setCustomCityMode(true);
+    setForm((prev) => ({
+      ...prev,
+      country: selected,
+      ...(findMatchingState(prev.state) ? { state: "", city: "" } : {}),
+    }));
+  }
 
   function handleStateSelect(selected: string) {
     if (selected === "__CUSTOM__") {
@@ -240,6 +314,7 @@ export default function CustomerForm({
         primaryContactName: form.primaryContact.trim(),
         ownerId: matchedOwner?.id ?? form.ownerId ?? null,
         company: form.company.trim(),
+        industry: (form.industry || "").trim(),
         primaryContact: form.primaryContact.trim(),
         phone: (form.phone || "").trim(),
         email: (form.email || "").trim(),
@@ -299,43 +374,79 @@ export default function CustomerForm({
 
         {/* Scrollable Modal Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div>
             {/* Left 2 Columns: Form Fields */}
             <div className="lg:col-span-2 space-y-5">
-              {/* Company Selection / Input */}
-              <div>
-                <label className="block text-xs font-bold text-slate-900 mb-1.5">
-                  Corporate Account / Company Name <span className="text-rose-500">*</span>
-                </label>
-                <div className="relative">
-                  <Building2
-                    size={15}
-                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
-                  />
-                  <input
-                    type="text"
-                    required
-                    list="customer-company-list"
-                    placeholder="e.g. Acme Industrial Technologies"
-                    value={form.company}
-                    onChange={(e) => handleCompanyChange(e.target.value)}
-                    className={`w-full rounded-xl border bg-white pl-10 pr-3.5 py-2.5 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100 ${
-                      showErrors && companyInvalid
-                        ? "border-rose-400 bg-rose-50/20"
-                        : "border-slate-300"
-                    }`}
-                  />
-                  <datalist id="customer-company-list">
-                    {companies.map((c) => (
-                      <option key={c.id} value={c.name} />
-                    ))}
-                  </datalist>
+              {/* Company & Industry Row */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-900 mb-1.5">
+                    Corporate Account / Company Name <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <Building2
+                      size={15}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
+                    />
+                    <input
+                      type="text"
+                      required
+                      list="customer-company-list"
+                      placeholder="e.g. Acme Industrial Technologies"
+                      value={form.company}
+                      onChange={(e) => handleCompanyChange(e.target.value)}
+                      className={`w-full rounded-xl border bg-white pl-10 pr-3.5 py-2.5 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100 ${
+                        showErrors && companyInvalid
+                          ? "border-rose-400 bg-rose-50/20"
+                          : "border-slate-300"
+                      }`}
+                    />
+                    <datalist id="customer-company-list">
+                      {companies.map((c) => (
+                        <option key={c.id} value={c.name} />
+                      ))}
+                    </datalist>
+                  </div>
+                  {showErrors && companyInvalid && (
+                    <p className="mt-1 text-[11px] font-bold text-rose-600">
+                      Company name is required.
+                    </p>
+                  )}
                 </div>
-                {showErrors && companyInvalid && (
-                  <p className="mt-1 text-[11px] font-bold text-rose-600">
-                    Company name is required.
-                  </p>
-                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-900 mb-1.5">
+                    Industry
+                  </label>
+                  <div className="relative">
+                    <Factory
+                      size={15}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500"
+                    />
+                    <input
+                      type="text"
+                      maxLength={100}
+                      list="customer-industry-list"
+                      placeholder="e.g. Technology, Healthcare, Retail"
+                      value={form.industry || ""}
+                      onChange={(e) => update("industry", e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                    />
+                    <datalist id="customer-industry-list">
+                      {Array.from(
+                        new Set([
+                          ...COMPANY_INDUSTRIES,
+                          ...companies
+                            .map((c) => c.industry?.trim())
+                            .filter((val): val is string => Boolean(val)),
+                        ])
+                      ).map((ind) => (
+                        <option key={ind} value={ind} />
+                      ))}
+                    </datalist>
+                  </div>
+              
+                </div>
               </div>
 
               {/* Tax & Compliance Row: GSTIN & PAN */}
@@ -360,9 +471,7 @@ export default function CustomerForm({
                       className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-950 placeholder:text-slate-400 placeholder:font-normal placeholder:normal-case placeholder:tracking-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                     />
                   </div>
-                  <p className="mt-1 text-[10px] text-slate-400">
-                    15-character GST identification number (optional)
-                  </p>
+               
                 </div>
 
                 <div>
@@ -385,9 +494,7 @@ export default function CustomerForm({
                       className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-xs font-semibold uppercase tracking-wide text-slate-950 placeholder:text-slate-400 placeholder:font-normal placeholder:normal-case placeholder:tracking-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                     />
                   </div>
-                  <p className="mt-1 text-[10px] text-slate-400">
-                    10-character Permanent Account Number (optional)
-                  </p>
+               
                 </div>
               </div>
 
@@ -450,9 +557,7 @@ export default function CustomerForm({
                           ))}
                     </select>
                   </div>
-                  <p className="mt-1 text-[10px] text-slate-400">
-                    Internal sales rep managing the account
-                  </p>
+                  
                 </div>
               </div>
 
@@ -476,9 +581,7 @@ export default function CustomerForm({
                       className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                     />
                   </div>
-                  <p className="mt-1 text-[10px] text-slate-400">
-                    Primary phone or mobile number
-                  </p>
+               
                 </div>
 
                 <div>
@@ -541,7 +644,7 @@ export default function CustomerForm({
                     <MapPin size={14} className="text-[#1d61e7]" />
                     <span>Billing &amp; Office Address</span>
                   </span>
-                  <span className="text-[10px] text-slate-400 font-normal">Used on invoices &amp; proposals</span>
+                  
                 </label>
                 <div className="space-y-2">
                   <input
@@ -552,26 +655,63 @@ export default function CustomerForm({
                     className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                   />
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    {/* State Dropdown */}
+                    {/* Country Dropdown */}
                     <div className="space-y-1.5">
+                      <label className="block text-[11px] font-semibold text-slate-600">
+                        Country
+                      </label>
                       <select
-                        aria-label="State"
-                        value={isCustomState ? "__CUSTOM__" : (matchedStateOption || "")}
-                        onChange={(e) => handleStateSelect(e.target.value)}
+                        aria-label="Country"
+                        value={isCustomCountry ? "__CUSTOM__" : (matchedCountryOption || "")}
+                        onChange={(e) => handleCountrySelect(e.target.value)}
                         className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-950 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100 cursor-pointer"
                       >
-                        <option value="">-- Select State --</option>
-                        {INDIAN_STATE_NAMES.map((stateName) => (
-                          <option key={stateName} value={stateName}>
-                            {stateName}
+                        <option value="">-- Select Country --</option>
+                        {COUNTRY_NAMES.map((countryName) => (
+                          <option key={countryName} value={countryName}>
+                            {countryName}
                           </option>
                         ))}
-                        <option value="__CUSTOM__">Other / Custom State...</option>
+                        <option value="__CUSTOM__">Other / Custom Country...</option>
                       </select>
+                      {isCustomCountry && (
+                        <input
+                          type="text"
+                          aria-label="Custom Country"
+                          placeholder="Enter country"
+                          value={form.country || ""}
+                          onChange={(e) => update("country", e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+                        />
+                      )}
+                    </div>
+
+                    {/* State Dropdown / Input */}
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-semibold text-slate-600">
+                        {isIndiaOrUnselectedCountry ? "State" : "State / Province"}
+                      </label>
+                      {isIndiaOrUnselectedCountry && (
+                        <select
+                          aria-label="State"
+                          value={isCustomState ? "__CUSTOM__" : (matchedStateOption || "")}
+                          onChange={(e) => handleStateSelect(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-950 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100 cursor-pointer"
+                        >
+                          <option value="">-- Select State --</option>
+                          {INDIAN_STATE_NAMES.map((stateName) => (
+                            <option key={stateName} value={stateName}>
+                              {stateName}
+                            </option>
+                          ))}
+                          <option value="__CUSTOM__">Other / Custom State...</option>
+                        </select>
+                      )}
                       {isCustomState && (
                         <input
                           type="text"
-                          placeholder="Enter state"
+                          aria-label="State"
+                          placeholder={isIndiaOrUnselectedCountry ? "Enter state" : "Enter state / province"}
                           value={form.state || ""}
                           onChange={(e) => update("state", e.target.value)}
                           className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
@@ -579,9 +719,12 @@ export default function CustomerForm({
                       )}
                     </div>
 
-                    {/* City Dropdown (corresponding to selected State) */}
+                    {/* City Dropdown (corresponding to selected State) / Input */}
                     <div className="space-y-1.5">
-                      {!isCustomState ? (
+                      <label className="block text-[11px] font-semibold text-slate-600">
+                        City
+                      </label>
+                      {isIndiaOrUnselectedCountry && !isCustomState ? (
                         <select
                           aria-label="City"
                           disabled={!matchedStateOption}
@@ -613,23 +756,13 @@ export default function CustomerForm({
                       {isCustomCity && (
                         <input
                           type="text"
+                          aria-label="City"
                           placeholder="Enter city"
                           value={form.city || ""}
                           onChange={(e) => update("city", e.target.value)}
                           className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
                         />
                       )}
-                    </div>
-
-                    {/* Country */}
-                    <div>
-                      <input
-                        type="text"
-                        placeholder="Country"
-                        value={form.country || ""}
-                        onChange={(e) => update("country", e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-950 placeholder:text-slate-400 placeholder:font-normal outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
-                      />
                     </div>
                   </div>
                 </div>
@@ -657,7 +790,7 @@ export default function CustomerForm({
             </div>
 
             {/* Right Column: Live Account Preview Card */}
-            <div className="space-y-4">
+            {/* <div className="space-y-4">
               <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 shadow-xs">
                 <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-3">
                   Account Card Preview
@@ -711,6 +844,12 @@ export default function CustomerForm({
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-400 font-medium">Country:</span>
+                      <span className="font-bold text-slate-800 truncate max-w-[140px]">
+                        {form.country || "—"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-slate-400 font-medium">Owner:</span>
                       <span className="font-bold text-slate-800 truncate max-w-[140px]">
                         {form.owner || "Unassigned"}
@@ -725,17 +864,8 @@ export default function CustomerForm({
                     </div>
                   </div>
                 </div>
-
-                <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-xs text-blue-800">
-                  <div className="flex items-start gap-2">
-                    <AlertCircle size={15} className="shrink-0 text-blue-600 mt-0.5" />
-                    <p className="text-[11px] leading-relaxed">
-                      Deal counts and total pipeline values are synchronized automatically from deals linked with this client account.
-                    </p>
-                  </div>
-                </div>
               </div>
-            </div>
+            </div> */}
           </div>
 
           {/* Modal Footer */}

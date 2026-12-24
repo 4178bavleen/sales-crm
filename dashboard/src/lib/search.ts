@@ -27,6 +27,7 @@ import {
   Receipt,
   CalendarCheck2,
   CalendarOff,
+  MessageSquare,
   Settings as SettingsIcon,
 } from "lucide-react";
 import { request } from "./api";
@@ -77,6 +78,7 @@ export const SYSTEM_PAGES: SystemPageItem[] = [
   { name: "Employee Management", path: "/employees", icon: UserCog, tags: ["users", "team", "members", "staff", "employees", "user management", "employee management", "accounts", "reps", "admin"], permission: "users.view" },
   { name: "Roles & Permissions", path: "/permissions", icon: ShieldCheck, tags: ["permissions", "roles", "access", "security", "privileges", "rbac", "authorization"], permission: ["roles.view", "permissions.view"] },
   { name: "Audit Logs", path: "/audit-logs", icon: Shield, tags: ["audit logs", "audit", "system activity", "logs", "security logs", "compliance", "history", "actions", "events"], adminOnly: true },
+  { name: "Messages", path: "/messages", icon: MessageSquare, tags: ["messages", "chat", "dm", "direct message", "team chat", "inbox"], permission: "messages.view" },
   { name: "Notifications", path: "/notifications", icon: Bell, tags: ["notifications", "alerts", "inbox", "reminders", "unread notifications", "activity feed"] },
   { name: "Settings", path: "/settings", icon: SettingsIcon, tags: ["settings", "smtp", "email", "mail", "configuration", "email alerts", "admin settings", "server"], adminOnly: true },
   { name: "Profile", path: "/profile", icon: UserRound, tags: ["profile", "settings", "account", "my profile", "user settings", "password", "preferences"] },

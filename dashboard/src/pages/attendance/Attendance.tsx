@@ -508,15 +508,7 @@ export default function Attendance() {
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
           <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Attendance</h1>
-          <p className="mt-1 text-xs text-slate-500 sm:text-sm">
-            {activeTab === "register"
-              ? canWriteAny
-                ? "Mark attendance employee-by-employee, track check-in/out times, or punch your own shift."
-                : "Punch your daily check-in/out and view your attendance record."
-              : activeTab === "monthly"
-                ? "Monthly employee attendance matrix with status totals and working hours."
-                : "Review and export saved attendance records."}
-          </p>
+         
         </div>
         {activeTab === "register" && (
           <div className="flex flex-wrap items-center gap-2">

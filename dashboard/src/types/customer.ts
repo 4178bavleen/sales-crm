@@ -94,6 +94,7 @@ export type CustomerFormValues = {
   primaryContactName?: string | null;
   ownerId?: number | null;
   company: string;
+  industry?: string;
   primaryContact: string;
   phone?: string;
   email?: string;

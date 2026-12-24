@@ -94,6 +94,8 @@ const permissions = [
   ['employee_documents.manage', 'Manage and view documents for all employees'],
   ['calendar.view', 'View company calendar, holidays, and events'],
   ['calendar.manage', 'Create, edit, and delete company holidays and calendar events'],
+  ['messages.view', 'View direct messages'],
+  ['messages.send', 'Send direct messages and replies to team members'],
 ]
 
 export async function seedPermissions() {
@@ -179,6 +181,8 @@ export async function seedPermissions() {
             'attendance.manage',
             'salary_slips.view_own',
             'calendar.view',
+            'messages.view',
+            'messages.send',
           ],
         },
       },
@@ -226,6 +230,8 @@ export async function seedPermissions() {
             'employee_documents.create',
             'salary_slips.view_own',
             'calendar.view',
+            'messages.view',
+            'messages.send',
           ],
         },
       },

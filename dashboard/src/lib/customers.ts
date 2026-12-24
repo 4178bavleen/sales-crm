@@ -94,6 +94,7 @@ export async function createCustomer(payload: {
   ownerId?: number | null;
   convertedAt?: string;
   notes?: string;
+  industry?: string | null;
   phone?: string | null;
   email?: string | null;
   gstin?: string | null;
@@ -120,6 +121,7 @@ export async function updateCustomer(
     ownerId?: number | null;
     convertedAt?: string;
     notes?: string;
+    industry?: string | null;
     phone?: string | null;
     email?: string | null;
     gstin?: string | null;

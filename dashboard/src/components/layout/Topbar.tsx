@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import {
   Search,
   Bell,
+  MessageSquare,
   ChevronDown,
   UserRound,
   LogOut,
@@ -28,6 +29,7 @@ import {
 } from "lucide-react";
 import { signOut } from "../../lib/auth";
 import { useSession } from "../../lib/useSession";
+import { hasPermission } from "../auth/ProtectedRoute";
 import { useNotifications } from "../../context/NotificationContext";
 import {
   formatNotificationTime,
@@ -59,6 +61,7 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
 
   const {
     unreadCount,
+    unreadMessagesCount,
     notifications,
     loading,
     refreshNotifications,
@@ -1104,6 +1107,23 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
 
         {/* Right: Actions */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 lg:gap-3">
+          {hasPermission("messages.view") && (
+            <button
+              type="button"
+              aria-label="Open messages"
+              title="Messages"
+              onClick={() => navigate("/messages")}
+              className="relative rounded-xl p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition cursor-pointer"
+            >
+              <MessageSquare size={19} />
+              {unreadMessagesCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#1d61e7] px-1 text-[10px] font-bold text-white ring-2 ring-white shadow-xs">
+                  {unreadMessagesCount > 99 ? "99+" : unreadMessagesCount}
+                </span>
+              )}
+            </button>
+          )}
+
           {/* Notifications Dropdown */}
           <div className="relative" ref={notificationsRef}>
             <button

@@ -18,8 +18,6 @@ import {
   Copy,
   ArrowUp,
   ArrowDown,
-  ShieldCheck,
-  CheckCircle2,
   MapPin,
 } from 'lucide-react';
 import {
@@ -573,6 +571,16 @@ export default function InvoiceFormDialog({
     );
   };
 
+  const activeGstRate = useMemo(() => {
+    if (taxType === 'EXEMPT') return 0;
+    if (items.length === 0) return null;
+    const first = Number(items[0].taxPercent) || 0;
+    return items.every((it) => (Number(it.taxPercent) || 0) === first) ? first : null;
+  }, [items, taxType]);
+
+  const hasPreviewTax = taxType !== 'EXEMPT' && items.some((it) => (Number(it.taxPercent) || 0) > 0);
+  const hasPreviewDiscount = items.some((it) => (Number(it.discountPercent) || 0) > 0);
+
 
   const computedTotals = useMemo(() => {
     let grossTotal = 0;
@@ -868,16 +876,16 @@ export default function InvoiceFormDialog({
                           })}
                         </span>
                       </div>
-                      <div>
-                        <span className="text-slate-500">Place of Supply:</span>{' '}
-                        <span className="font-semibold text-slate-800">
-                          {taxType === 'INTRA_STATE'
-                            ? 'Punjab (Intra-State)'
-                            : taxType === 'INTER_STATE'
-                            ? 'Inter-State (IGST)'
-                            : 'Exempt / Non-GST'}
-                        </span>
-                      </div>
+                      {hasPreviewTax && (
+                        <div>
+                          <span className="text-slate-500">Place of Supply:</span>{' '}
+                          <span className="font-semibold text-slate-800">
+                            {taxType === 'INTRA_STATE'
+                              ? 'Punjab (Intra-State)'
+                              : 'Inter-State (IGST)'}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -891,8 +899,8 @@ export default function InvoiceFormDialog({
                           <th className="py-2.5 px-3 text-center font-bold">HSN CODE</th>
                           <th className="py-2.5 px-3 text-right font-bold">Qty</th>
                           <th className="py-2.5 px-3 text-right font-bold">Rate</th>
-                          <th className="py-2.5 px-3 text-right font-bold">Disc</th>
-                          <th className="py-2.5 px-3 text-right font-bold">Tax</th>
+                          {hasPreviewDiscount && <th className="py-2.5 px-3 text-right font-bold">Disc</th>}
+                          {hasPreviewTax && <th className="py-2.5 px-3 text-right font-bold">Tax</th>}
                           <th className="py-2.5 px-3 text-right font-bold">Amount</th>
                         </tr>
                       </thead>
@@ -920,12 +928,16 @@ export default function InvoiceFormDialog({
                               <td className="py-2.5 px-3 text-right font-mono text-slate-700">
                                 {fmtMoney(it.unitPrice)}
                               </td>
-                              <td className="py-2.5 px-3 text-right font-mono text-slate-500">
-                                {it.discountPercent > 0 ? `${it.discountPercent}%` : '—'}
-                              </td>
-                              <td className="py-2.5 px-3 text-right font-mono text-slate-500">
-                                {taxType === 'EXEMPT' ? '0%' : `${it.taxPercent}%`}
-                              </td>
+                              {hasPreviewDiscount && (
+                                <td className="py-2.5 px-3 text-right font-mono text-slate-500">
+                                  {it.discountPercent > 0 ? `${it.discountPercent}%` : '—'}
+                                </td>
+                              )}
+                              {hasPreviewTax && (
+                                <td className="py-2.5 px-3 text-right font-mono text-slate-500">
+                                  {`${it.taxPercent}%`}
+                                </td>
+                              )}
                               <td className="py-2.5 px-3 text-right font-bold font-mono text-slate-900">
                                 {fmtMoney(lineTotal)}
                               </td>
@@ -976,14 +988,14 @@ export default function InvoiceFormDialog({
                           </span>
                         </div>
 
-                        <div className="flex justify-between sm:justify-end sm:gap-6 text-slate-700 py-0.5">
-                          <span className="font-medium">Discount:</span>
-                          <span className="font-semibold font-mono">
-                            {totalDiscount > 0 && computedTotals.subtotal > 0
-                              ? `${((totalDiscount / computedTotals.subtotal) * 100).toFixed(2)}%`
-                              : '0.00%'}
-                          </span>
-                        </div>
+                        {totalDiscount > 0 && computedTotals.subtotal > 0 && (
+                          <div className="flex justify-between sm:justify-end sm:gap-6 text-slate-700 py-0.5">
+                            <span className="font-medium">Discount:</span>
+                            <span className="font-semibold font-mono">
+                              {`${((totalDiscount / computedTotals.subtotal) * 100).toFixed(2)}%`}
+                            </span>
+                          </div>
+                        )}
 
                         {taxType !== 'EXEMPT' && computedTotals.totalTax > 0 && (
                           taxType === 'INTER_STATE' ? (
@@ -1124,103 +1136,90 @@ export default function InvoiceFormDialog({
           ) : (
             /* TAB 1: INTERACTIVE FORM */
             <>
-              {/* 1. Client & Invoice Overview */}
+              {/* 1. Client & Invoice Details */}
               <div className="bg-slate-50/70 p-4 sm:p-5 rounded-2xl border border-slate-200 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                    <Building className="w-4 h-4 text-[#1d61e7]" />
-                    Client & Invoice Details
-                  </h4>
-                  <span className="text-[11px] text-slate-400">Step 1 of 3</span>
-                </div>
+                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                  <Building className="w-4 h-4 text-[#1d61e7]" />
+                  Client &amp; Invoice Details
+                </h4>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                   {/* Customer Selection */}
-                  <div className="space-y-1 md:col-span-2">
-                    <label className="text-xs font-bold text-slate-800 flex items-center justify-between">
-                      <span>Customer / Client <span className="text-rose-500">*</span></span>
-                      {selectedCustomer && (
-                        <span className="text-[11px] text-[#1d61e7] font-semibold">
-                          Selected: {customerMeta.title}
-                        </span>
-                      )}
-                    </label>
-                    <select
-                      value={customerId}
-                      onChange={(e) => setCustomerId(e.target.value ? Number(e.target.value) : '')}
-                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] shadow-2xs font-medium text-slate-800"
-                      required
-                    >
-                      {loading ? (
-                        <option value="">Loading customer records...</option>
-                      ) : customers.length === 0 ? (
-                        <option value="">No customer accounts found</option>
-                      ) : (
-                        <option value="">Choose Customer / Client ({customers.length} available)...</option>
-                      )}
-                      {customers.map((c) => {
-                        const info = resolveCustomerInfo(c);
-                        return (
-                          <option key={c.id} value={c.id}>
-                            {info.dropdownLabel}
-                          </option>
-                        );
-                      })}
-                    </select>
+                  <div className="space-y-2 md:col-span-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Customer / Client <span className="text-rose-500">*</span>
+                      </label>
+                      <select
+                        value={customerId}
+                        onChange={(e) => setCustomerId(e.target.value ? Number(e.target.value) : '')}
+                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] font-medium text-slate-800"
+                        required
+                      >
+                        {loading ? (
+                          <option value="">Loading customer records...</option>
+                        ) : customers.length === 0 ? (
+                          <option value="">No customer accounts found</option>
+                        ) : (
+                          <option value="">Choose Customer / Client ({customers.length} available)...</option>
+                        )}
+                        {customers.map((c) => {
+                          const info = resolveCustomerInfo(c);
+                          return (
+                            <option key={c.id} value={c.id}>
+                              {info.dropdownLabel}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
 
-                    {/* Rich Customer Information Card when selected */}
                     {selectedCustomer && (
-                      <>
-                        <div className="mt-2.5 p-3 bg-white rounded-xl border border-blue-100 shadow-2xs flex flex-wrap items-center gap-y-2 gap-x-4 text-xs">
-                          <div className="flex items-center gap-1.5 text-slate-800 font-semibold">
-                            <Building className="w-3.5 h-3.5 text-[#1d61e7]" />
-                            <span>{customerMeta.title}</span>
+                      <div className="space-y-2">
+                        {(customerMeta.contactName || customerMeta.phone || customerMeta.email) && (
+                          <div className="px-3 py-2 bg-white rounded-xl border border-slate-200 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                            {customerMeta.contactName && (
+                              <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
+                                <User className="w-3.5 h-3.5 text-slate-400" />
+                                {customerMeta.contactName}
+                              </span>
+                            )}
+                            {customerMeta.phone && (
+                              <span className="inline-flex items-center gap-1.5">
+                                <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                                {customerMeta.phone}
+                              </span>
+                            )}
+                            {customerMeta.email && (
+                              <span className="inline-flex items-center gap-1.5">
+                                <Mail className="w-3.5 h-3.5 text-sky-600" />
+                                {customerMeta.email}
+                              </span>
+                            )}
                           </div>
-                          {customerMeta.contactName && (
-                            <div className="flex items-center gap-1.5 text-slate-600">
-                              <User className="w-3.5 h-3.5 text-slate-400" />
-                              <span>{customerMeta.contactName}</span>
-                            </div>
-                          )}
-                          {customerMeta.phone && (
-                            <div className="flex items-center gap-1.5 text-slate-600">
-                              <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                              <span>{customerMeta.phone}</span>
-                            </div>
-                          )}
-                          {customerMeta.email && (
-                            <div className="flex items-center gap-1.5 text-slate-600">
-                              <Mail className="w-3.5 h-3.5 text-sky-600" />
-                              <span>{customerMeta.email}</span>
-                            </div>
-                          )}
-                        </div>
+                        )}
 
-                        {/* Editable Client Billing Address */}
-                        <div className="mt-2.5 space-y-1">
-                          <label className="text-[11px] font-bold text-slate-700 flex items-center justify-between">
-                            <span className="flex items-center gap-1.5">
-                              <MapPin className="w-3.5 h-3.5 text-[#1d61e7]" />
-                              Client Billing Address (Printed on Invoice)
-                            </span>
-                            <span className="text-[10px] text-slate-400 font-normal">Auto-filled from company, editable</span>
+                        <div>
+                          <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1 mb-1">
+                            <MapPin className="w-3 h-3 text-[#1d61e7]" />
+                            Billing Address
                           </label>
                           <textarea
                             rows={2}
                             value={billingAddress}
                             onChange={(e) => setBillingAddress(e.target.value)}
-                            placeholder="e.g. SCO 12, Floor 2, IT Park, Mohali, Punjab - 160071"
-                            className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] shadow-2xs text-slate-800 placeholder:text-slate-400 font-normal"
+                            placeholder="Billing address (auto-filled from customer)"
+                            className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] text-slate-800 placeholder:text-slate-400"
                           />
                         </div>
-                      </>
+                      </div>
                     )}
                   </div>
 
-                  {/* Invoice Number with Auto-Generation Support */}
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-bold text-slate-800">
+                  {/* Invoice Number */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-semibold text-slate-700">
                         Invoice Number <span className="text-rose-500">*</span>
                       </label>
                       <button
@@ -1234,87 +1233,79 @@ export default function InvoiceFormDialog({
                         {fetchingNumber ? 'Generating...' : 'Auto-Gen'}
                       </button>
                     </div>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        value={invoiceNumber}
-                        onChange={(e) => setInvoiceNumber(e.target.value)}
-                        placeholder="e.g. VIS/2026-27/040"
-                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] font-mono font-semibold text-slate-900 shadow-2xs"
-                        required
-                      />
-                    </div>
-                    <p className="text-[10px] text-slate-400">
-                      Auto-generated sequence from VIS system settings. Editable if required.
-                    </p>
+                    <input
+                      type="text"
+                      value={invoiceNumber}
+                      onChange={(e) => setInvoiceNumber(e.target.value)}
+                      placeholder="e.g. VIS/2026-27/040"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] font-mono font-semibold text-slate-900"
+                      required
+                    />
                   </div>
 
                   {/* Issue Date */}
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-800">Issue Date</label>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Issue Date</label>
                     <input
                       type="date"
                       value={issueDate}
                       onChange={(e) => setIssueDate(e.target.value)}
-                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] shadow-2xs"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7]"
                       required
                     />
                   </div>
 
                   {/* Due Date */}
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-800">Due Date</label>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Due Date</label>
                     <input
                       type="date"
                       value={dueDate}
                       onChange={(e) => setDueDate(e.target.value)}
-                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] shadow-2xs"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7]"
                       required
                     />
                   </div>
 
                   {/* Status */}
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-800">{isEdit ? 'Status' : 'Status (Optional)'}</label>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      {isEdit ? 'Status' : 'Status (Optional)'}
+                    </label>
                     <select
                       value={status}
                       onChange={(e) => setStatus(e.target.value as InvoiceStatus | '')}
-                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] shadow-2xs font-semibold"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] font-semibold"
                     >
-                      <option value="">{isEdit ? 'No status' : 'No status (default)'}</option>
+                      <option value="">{isEdit ? 'No status' : 'Default (Draft)'}</option>
                       <option value="PENDING">Pending</option>
                       <option value="PAID">Paid</option>
                       {isEdit && status && !['', 'PENDING', 'PAID'].includes(status) && (
                         <option value={status}>{status.replace(/_/g, ' ')}</option>
                       )}
                     </select>
-                    <p className="text-[10px] text-slate-400">
-                      {isEdit ? 'Pending/Paid can be updated here.' : 'Leave blank for no status, or choose Pending/Paid.'}
-                    </p>
                   </div>
 
-                  {/* GST Tax Mode */}
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-800">GST Mode / Place of Supply</label>
+                  {/* GST Mode */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">GST Mode</label>
                     <select
                       value={taxType}
                       onChange={(e) => setTaxType(e.target.value as InvoiceTaxType)}
-                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] shadow-2xs font-medium"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] font-medium"
                     >
-                      <option value="INTRA_STATE">Intra-State: CGST + SGST (50% / 50%)</option>
-                      <option value="INTER_STATE">Inter-State: IGST (100%)</option>
+                      <option value="INTRA_STATE">Intra-State (CGST + SGST)</option>
+                      <option value="INTER_STATE">Inter-State (IGST)</option>
                       <option value="EXEMPT">Exempt / Non-GST (0%)</option>
                     </select>
                   </div>
 
-                  {/* Currency (Loaded dynamically from Backend) */}
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-bold text-slate-800">Currency</label>
+                  {/* Currency */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-semibold text-slate-700">Currency</label>
                       {hasRecordedPayments && (
-                        <span className="text-[10px] text-amber-600 font-semibold" title="Payments have already been recorded on this invoice.">
-                          Locked (Payment recorded)
-                        </span>
+                        <span className="text-[10px] text-amber-600 font-semibold">Locked</span>
                       )}
                     </div>
                     <select
@@ -1322,7 +1313,7 @@ export default function InvoiceFormDialog({
                       onChange={(e) => setCurrency(e.target.value)}
                       disabled={hasRecordedPayments}
                       title={hasRecordedPayments ? 'Currency cannot be updated after payments have been recorded.' : undefined}
-                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] shadow-2xs font-semibold text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] font-semibold text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                     >
                       {currencies.length > 0 ? (
                         <>
@@ -1343,40 +1334,39 @@ export default function InvoiceFormDialog({
                     </select>
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-800">Billing Type</label>
+                  {/* Billing Type */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Billing Type</label>
                     <select
                       value={billingType}
                       onChange={(e) => setBillingType(e.target.value as InvoiceBillingType)}
-                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] shadow-2xs font-semibold"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] font-semibold"
                     >
                       <option value="ONE_TIME">One-time</option>
                       <option value="MONTHLY">Monthly (Auto-generate)</option>
                     </select>
-                    <p className="text-[10px] text-slate-400">Use Monthly for recurring service/product billing.</p>
                   </div>
 
                   {billingType === 'MONTHLY' && (
                     <>
-                      <div className="space-y-1">
-                        <label className="text-xs font-bold text-slate-800">Generate Before (Days)</label>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Generate Before (Days)</label>
                         <input
                           type="number"
                           min={0}
                           max={60}
                           value={generateDaysBefore}
                           onChange={(e) => setGenerateDaysBefore(Math.max(0, Math.min(60, Number(e.target.value) || 0)))}
-                          className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] shadow-2xs font-semibold"
+                          className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] font-semibold"
                         />
-                        <p className="text-[10px] text-slate-400">Example: 5 = generate next month's invoice 5 days before due date.</p>
                       </div>
-                      <div className="space-y-1">
-                        <label className="text-xs font-bold text-slate-800">Recurrence End Date (Optional)</label>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Recurrence End Date (Optional)</label>
                         <input
                           type="date"
                           value={recurrenceEndDate}
                           onChange={(e) => setRecurrenceEndDate(e.target.value)}
-                          className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] shadow-2xs"
+                          className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7]"
                         />
                       </div>
                     </>
@@ -1384,90 +1374,62 @@ export default function InvoiceFormDialog({
                 </div>
               </div>
 
-              {/* 2. Line Items Table & GST Breakdown */}
-              <div className="bg-slate-50/70 p-4 sm:p-5 rounded-2xl border border-slate-200 space-y-4 shadow-2xs">
-                {/* Header Toolbar */}
-                <div className="space-y-3 pb-3 border-b border-slate-200">
-                  {/* Row 1: Title + Set GST pills */}
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <h4 className="flex items-center gap-2 text-base font-bold text-slate-900">
-                        <Layers className="w-5 h-5 text-[#1d61e7]" />
-                        Invoice Line Items &amp; GST Rates
-                      </h4>
-                      <p className="text-[11px] text-slate-500 mt-0.5 ml-7">
-                        Configure services, statutory GST tax slabs, SAC codes, and line-level discounts.
-                      </p>
-                    </div>
-                    {taxType !== 'EXEMPT' && (
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-xs font-semibold text-slate-500">Set GST:</span>
-                        <button
-                          type="button"
-                          onClick={() => applyGstToAll(18)}
-                          className="px-3 py-1 text-xs font-bold rounded-lg bg-[#1d61e7] text-white hover:bg-[#1853c7] transition"
-                          title="Apply 18% standard GST to all line items"
-                        >
-                          18% GST
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => applyGstToAll(12)}
-                          className="px-3 py-1 text-xs font-bold rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition"
-                          title="Apply 12% GST to all line items"
-                        >
-                          12% GST
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => applyGstToAll(0)}
-                          className="px-3 py-1 text-xs font-bold rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition"
-                          title="Apply 0% (Exempt) to all line items"
-                        >
-                          0% Exempt
-                        </button>
-                      </div>
-                    )}
+              {/* 2. Line Items */}
+              <div className="bg-slate-50/70 p-4 sm:p-5 rounded-2xl border border-slate-200 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
+                  <div className="flex items-center gap-2">
+                    <Layers className="w-4 h-4 text-[#1d61e7]" />
+                    <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                      Line Items
+                    </h4>
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-[#1d61e7]">
+                      {items.length}
+                    </span>
                   </div>
 
-                  {/* Row 2: Tax type status + item count + Add Item button */}
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <span
-                        className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${
-                          taxType === 'INTRA_STATE'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : taxType === 'INTER_STATE'
-                            ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
-                            : 'bg-slate-100 text-slate-600 border-slate-200'
-                        }`}
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        {taxType === 'INTRA_STATE'
-                          ? 'Intra-State: CGST (50%) + SGST (50%)'
-                          : taxType === 'INTER_STATE'
-                          ? 'Inter-State: IGST (100%)'
-                          : 'GST Exempt (0%)'}
-                      </span>
-                      <span className="text-slate-300 font-light">|</span>
-                      <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 text-[#1d61e7] border border-blue-200">
-                        <Layers className="w-3 h-3" />
-                        {items.length} {items.length === 1 ? 'Item' : 'Items'}
-                      </span>
-                    </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {taxType !== 'EXEMPT' && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-[11px] font-semibold text-slate-500 mr-1">Set GST:</span>
+                        {[
+                          { rate: 18, label: '18%', title: 'Apply 18% GST to all items' },
+                          { rate: 12, label: '12%', title: 'Apply 12% GST to all items' },
+                          { rate: 5, label: '5%', title: 'Apply 5% GST to all items' },
+                          { rate: 28, label: '28%', title: 'Apply 28% GST to all items' },
+                          { rate: 0, label: '0%', title: 'Apply 0% (Exempt) to all items' },
+                        ].map((pill) => {
+                          const isActive = activeGstRate === pill.rate;
+                          return (
+                            <button
+                              key={pill.rate}
+                              type="button"
+                              onClick={() => applyGstToAll(pill.rate)}
+                              className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
+                                isActive
+                                  ? 'bg-[#1d61e7] text-white hover:bg-[#1853c7] shadow-2xs'
+                                  : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-50'
+                              }`}
+                              title={pill.title}
+                            >
+                              {pill.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
                     <button
                       type="button"
                       onClick={addItem}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-white bg-[#1d61e7] hover:bg-[#1853c7] rounded-xl shadow-sm transition"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#1d61e7] hover:bg-[#1853c7] rounded-xl shadow-2xs transition cursor-pointer"
                     >
-                      <Plus className="w-4 h-4" />
+                      <Plus className="w-3.5 h-3.5" />
                       Add Item
                     </button>
                   </div>
                 </div>
 
-                {/* Line Items Cards */}
-                <div className="space-y-3.5">
+                <div className="space-y-3">
                   {items.map((item, idx) => {
                     const raw = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
                     const disc = raw * ((Number(item.discountPercent) || 0) / 100);
@@ -1479,25 +1441,19 @@ export default function InvoiceFormDialog({
                     return (
                       <div
                         key={idx}
-                        className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden"
+                        className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs space-y-3"
                       >
-                        {/* ── Header row ── */}
-                        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-100">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="shrink-0 px-2 py-0.5 rounded-lg bg-blue-100 font-mono text-xs font-bold text-blue-700">
+                        {/* Item Toolbar */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 rounded-md bg-blue-50 font-mono text-[11px] font-bold text-[#1d61e7]">
                               #{idx + 1}
                             </span>
-                            <span className="text-sm font-bold text-slate-800 truncate">
-                              {item.itemName || 'New Item'}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-2 shrink-0">
                             {products.length > 0 && (
                               <select
                                 onChange={(e) => handleSelectProduct(idx, e.target.value)}
                                 defaultValue=""
-                                className="text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-600 focus:outline-none focus:ring-1 focus:ring-[#1d61e7] min-w-[160px]"
+                                className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-slate-600 focus:outline-none focus:ring-1 focus:ring-[#1d61e7]"
                               >
                                 <option value="" disabled>Auto-fill from Catalog...</option>
                                 {products.map((p) => (
@@ -1507,212 +1463,151 @@ export default function InvoiceFormDialog({
                                 ))}
                               </select>
                             )}
+                          </div>
 
-                            <div className="flex items-center bg-slate-100 rounded-lg p-0.5">
-                              <button
-                                type="button"
-                                onClick={() => moveItem(idx, 'up')}
-                                disabled={idx === 0}
-                                className="p-1 text-slate-500 hover:text-slate-800 disabled:opacity-30 transition"
-                                title="Move up"
-                              >
-                                <ArrowUp className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => moveItem(idx, 'down')}
-                                disabled={idx === items.length - 1}
-                                className="p-1 text-slate-500 hover:text-slate-800 disabled:opacity-30 transition"
-                                title="Move down"
-                              >
-                                <ArrowDown className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-
+                          <div className="flex items-center gap-1">
+                            {items.length > 1 && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => moveItem(idx, 'up')}
+                                  disabled={idx === 0}
+                                  className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30 transition"
+                                  title="Move up"
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => moveItem(idx, 'down')}
+                                  disabled={idx === items.length - 1}
+                                  className="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30 transition"
+                                  title="Move down"
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
                             <button
                               type="button"
                               onClick={() => duplicateItem(idx)}
-                              className="p-1.5 text-slate-400 hover:text-[#1d61e7] hover:bg-blue-50 rounded-lg transition"
-                              title="Duplicate"
+                              className="p-1 text-slate-400 hover:text-[#1d61e7] hover:bg-blue-50 rounded-lg transition"
+                              title="Duplicate item"
                             >
-                              <Copy className="w-4 h-4" />
+                              <Copy className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
                               onClick={() => removeItem(idx)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
-                              title="Remove"
+                              className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
+                              title="Remove item"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
 
-                        {/* ── Fields grid ── */}
-                        <div className="grid grid-cols-1 md:grid-cols-12 gap-x-4 gap-y-3 px-4 py-4 items-start">
-
-                          {/* Service / Item Title + SAC — col 5 */}
-                          <div className="md:col-span-5 space-y-2">
-                            <div>
-                              <label className="text-xs font-semibold text-slate-700">
-                                Service / Item Title <span className="text-rose-500">*</span>
-                              </label>
-                              <input
-                                type="text"
-                                placeholder="e.g. Custom Web Application Development"
-                                value={item.itemName}
-                                onChange={(e) => handleItemChange(idx, 'itemName', e.target.value)}
-                                className="mt-1 w-full px-3 py-2 text-sm font-medium text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d61e7] focus:border-transparent"
-                                required
-                              />
-                            </div>
-                            <div className="grid grid-cols-3 gap-2">
-                              <div className="col-span-1">
-                                <label className="text-xs font-semibold text-slate-600">
-                                  HSN Code
-                                </label>
-                                <input
-                                  type="text"
-                                  placeholder="e.g. 8471"
-                                  value={item.hsnCode || ''}
-                                  onChange={(e) => handleItemChange(idx, 'hsnCode', e.target.value)}
-                                  className="mt-1 w-full px-2.5 py-1.5 text-xs font-mono text-slate-800 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#1d61e7]"
-                                />
-                              </div>
-                              <div className="col-span-2">
-                                <label className="text-xs font-semibold text-slate-600">
-                                  Description
-                                </label>
-                                <input
-                                  type="text"
-                                  placeholder="Scope or deliverables"
-                                  value={item.description}
-                                  onChange={(e) => handleItemChange(idx, 'description', e.target.value)}
-                                  className="mt-1 w-full px-2.5 py-1.5 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#1d61e7]"
-                                />
-                              </div>
-                            </div>
+                        {/* Row 1: Title, Qty, Rate, Disc %, GST */}
+                        <div className="grid grid-cols-2 md:grid-cols-12 gap-2.5 items-end">
+                          <div className="col-span-2 md:col-span-5">
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Service / Item <span className="text-rose-500">*</span>
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="e.g. Custom Web Development"
+                              value={item.itemName}
+                              onChange={(e) => handleItemChange(idx, 'itemName', e.target.value)}
+                              className="w-full px-3 py-1.5 text-xs font-medium text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d61e7]"
+                              required
+                            />
                           </div>
 
-                          {/* Qty / Units — col 2 */}
-                          <div className="md:col-span-2">
-                            <label className="text-xs font-semibold text-slate-700">Qty / Units</label>
+                          <div className="col-span-1 md:col-span-2">
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Qty</label>
                             <input
                               type="number"
                               min="0.01"
                               step="any"
                               value={item.quantity}
                               onChange={(e) => handleItemChange(idx, 'quantity', parseFloat(e.target.value) || 1)}
-                              className="mt-1 w-full px-3 py-2 text-sm font-mono font-semibold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d61e7] focus:border-transparent"
+                              className="w-full px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d61e7]"
                               required
                             />
-                            <p className="mt-1 text-[11px] text-slate-400 font-mono">
-                              Base: {fmtMoney(raw)}
-                            </p>
                           </div>
 
-                          {/* Rate — col 2 */}
-                          <div className="md:col-span-2">
-                            <label className="text-xs font-semibold text-slate-700">Rate ({activeCurrency.symbol || activeCurrency.code})</label>
+                          <div className="col-span-1 md:col-span-2">
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                              Rate ({activeCurrency.symbol || activeCurrency.code})
+                            </label>
                             <input
                               type="number"
                               min="0"
                               step="any"
                               value={item.unitPrice}
                               onChange={(e) => handleItemChange(idx, 'unitPrice', parseFloat(e.target.value) || 0)}
-                              className="mt-1 w-full px-3 py-2 text-sm font-mono font-semibold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d61e7] focus:border-transparent"
+                              className="w-full px-2.5 py-1.5 text-xs font-mono font-semibold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d61e7]"
                               required
                             />
-                            <p className="mt-1 text-[11px] text-slate-400 font-mono">
-                              Taxable: {fmtMoney(taxable)}
-                            </p>
                           </div>
 
-                          {/* Disc % — col 1 */}
-                          <div className="md:col-span-1">
-                            <label className="text-xs font-semibold text-slate-700">Disc %</label>
+                          <div className="col-span-1 md:col-span-1">
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Disc %</label>
                             <input
                               type="number"
                               min="0"
                               max="100"
                               value={item.discountPercent}
                               onChange={(e) => handleItemChange(idx, 'discountPercent', parseFloat(e.target.value) || 0)}
-                              className="mt-1 w-full px-2.5 py-2 text-sm font-mono text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d61e7] focus:border-transparent"
+                              className="w-full px-2 py-1.5 text-xs font-mono text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d61e7]"
                             />
-                            {disc > 0 && (
-                              <p className="mt-1 text-[11px] text-emerald-600 font-mono font-semibold whitespace-nowrap">
-                                −{fmtMoney(disc)}
-                              </p>
-                            )}
                           </div>
 
-                          {/* GST Rate Slabs — col 2 */}
-                          <div className="md:col-span-2">
-                            <label className="text-xs font-semibold text-slate-700">GST Rate Slabs</label>
+                          <div className="col-span-1 md:col-span-2">
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">GST Slab</label>
                             {taxType === 'EXEMPT' ? (
-                              <div className="mt-1 px-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-sm font-semibold text-slate-500">
+                              <div className="px-2.5 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs font-semibold text-slate-500">
                                 0% (Exempt)
                               </div>
                             ) : (
                               <select
                                 value={item.taxPercent}
                                 onChange={(e) => handleItemChange(idx, 'taxPercent', parseFloat(e.target.value) || 0)}
-                                className="mt-1 w-full px-2.5 py-2 text-sm font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d61e7] focus:border-transparent"
+                                className="w-full px-2 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1d61e7]"
                               >
                                 {GST_SLABS.map((slab) => (
-                                  <option key={slab.rate} value={slab.rate}>{slab.label}</option>
+                                  <option key={slab.rate} value={slab.rate}>{slab.rate}% GST</option>
                                 ))}
                               </select>
-                            )}
-                            {/* Tax breakdown pill */}
-                            {taxRate > 0 && taxType !== 'EXEMPT' && (
-                              <div className="mt-1.5 px-2.5 py-1.5 bg-blue-50 border border-blue-100 rounded-lg text-[11px] font-mono font-semibold text-blue-700 leading-snug">
-                                {taxType === 'INTRA_STATE' && (
-                                  <>CGST {(taxRate / 2).toFixed(1)}% + SGST {(taxRate / 2).toFixed(1)}%<br />= {fmtMoney(taxAmount)}</>
-                                )}
-                                {taxType === 'INTER_STATE' && (
-                                  <>IGST {taxRate}% = {fmtMoney(taxAmount)}</>
-                                )}
-                              </div>
-                            )}
-                            {taxType === 'EXEMPT' && (
-                              <p className="mt-1 text-[11px] text-slate-400 font-mono">Nil Rated</p>
                             )}
                           </div>
                         </div>
 
-                        {/* ── Footer strip ── */}
-                        <div className="flex items-center justify-between gap-4 px-4 py-3 bg-blue-50/60 border-t border-blue-100 rounded-b-2xl">
-                          <div className="flex items-center gap-4 text-[12px] text-slate-600">
-                            <span>
-                              Taxable Value:{' '}
-                              <strong className="text-slate-800 font-mono">
-                                {fmtMoney(taxable)}
-                              </strong>
-                            </span>
-                            {taxRate > 0 && (
-                              <>
-                                <span className="text-slate-300">|</span>
-                                <span>
-                                  GST Amount ({taxRate}%):{' '}
-                                  <strong className="text-slate-800 font-mono">
-                                    {fmtMoney(taxAmount)}
-                                  </strong>
-                                </span>
-                              </>
-                            )}
-                            {disc > 0 && (
-                              <>
-                                <span className="text-slate-300">|</span>
-                                <span className="text-emerald-600 font-semibold font-mono">
-                                  Discount: −{fmtMoney(disc)}
-                                </span>
-                              </>
-                            )}
+                        {/* Row 2: HSN, Description & Line Total */}
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
+                          <div className="md:col-span-2">
+                            <input
+                              type="text"
+                              placeholder="HSN / SAC"
+                              value={item.hsnCode || ''}
+                              onChange={(e) => handleItemChange(idx, 'hsnCode', e.target.value)}
+                              className="w-full px-2.5 py-1.5 text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#1d61e7]"
+                            />
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-xs font-bold text-slate-700 uppercase tracking-wide">Line Total:</span>
-                            <span className="text-base font-black font-mono text-[#1d61e7]">
+                          <div className="md:col-span-7">
+                            <input
+                              type="text"
+                              placeholder="Description / deliverables (optional)"
+                              value={item.description}
+                              onChange={(e) => handleItemChange(idx, 'description', e.target.value)}
+                              className="w-full px-2.5 py-1.5 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#1d61e7]"
+                            />
+                          </div>
+                          <div className="md:col-span-3 flex items-center justify-between md:justify-end gap-2">
+                            <span className="text-[11px] text-slate-500">
+                              {taxRate > 0 ? `Tax ${fmtMoney(taxAmount)} ·` : 'Total:'}
+                            </span>
+                            <span className="text-sm font-bold font-mono text-[#1d61e7]">
                               {fmtMoney(lineTotal)}
                             </span>
                           </div>
@@ -1721,137 +1616,94 @@ export default function InvoiceFormDialog({
                     );
                   })}
                 </div>
-
-                {/* Subtotal & Comprehensive GST Calculation Summary */}
-                <div className="pt-4 border-t border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-end gap-5">
-                  <div className="space-y-3 w-full md:w-72">
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-slate-700">Extra Overall Discount ({activeCurrency.symbol || activeCurrency.code})</label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        value={totalDiscount}
-                        onChange={(e) => setTotalDiscount(parseFloat(e.target.value) || 0)}
-                        placeholder="0.00"
-                        className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] font-mono shadow-2xs font-semibold"
-                      />
-                      <p className="text-[10px] text-slate-400">
-                        Additional lumpsum discount applied directly to the net invoice total.
-                      </p>
-                    </div>
-
-                    <div className="p-3 bg-white rounded-xl border border-slate-200 text-[11px] space-y-1 text-slate-600 shadow-2xs">
-                      <div className="font-bold text-slate-800 flex items-center gap-1.5">
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                        GST Compliance Summary
-                      </div>
-                      <div>
-                        Tax Regime:{' '}
-                        <span className="font-semibold text-slate-900">
-                          {taxType === 'INTRA_STATE'
-                            ? 'Intra-State (Punjab)'
-                            : taxType === 'INTER_STATE'
-                            ? 'Inter-State (IGST)'
-                            : 'Exempt / Non-GST'}
-                        </span>
-                      </div>
-                      <div>
-                        Total Items:{' '}
-                        <span className="font-mono font-semibold text-slate-900">{items.length}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Right Side Totals Card */}
-                  <div className="w-full md:w-84 bg-white p-4.5 rounded-2xl border border-slate-200 shadow-sm space-y-2.5 text-xs">
-                    <div className="flex justify-between text-slate-600">
-                      <span>Gross Item Total:</span>
-                      <span className="font-semibold text-slate-800 font-mono">
-                        {fmtMoney(computedTotals.grossTotal)}
-                      </span>
-                    </div>
-
-                    {computedTotals.itemDiscountsTotal > 0 && (
-                      <div className="flex justify-between text-emerald-600">
-                        <span>Total Item Discounts:</span>
-                        <span className="font-semibold font-mono">
-                          -{fmtMoney(computedTotals.itemDiscountsTotal)}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="flex justify-between text-slate-700 font-semibold pt-1 border-t border-slate-100">
-                      <span>Net Taxable Value:</span>
-                      <span className="font-bold text-slate-900 font-mono">
-                        {fmtMoney(computedTotals.subtotal)}
-                      </span>
-                    </div>
-
-                    {totalDiscount > 0 && (
-                      <div className="flex justify-between text-emerald-600">
-                        <span>Overall Invoice Discount:</span>
-                        <span className="font-semibold font-mono">
-                          -{fmtMoney(totalDiscount)}
-                        </span>
-                      </div>
-                    )}
-
-                    {taxType === 'INTRA_STATE' && computedTotals.totalTax > 0 && (
-                      <div className="space-y-1.5 pt-1.5 border-t border-slate-100">
-                        <div className="flex justify-between text-slate-600 text-[11px]">
-                          <span>
-                            CGST (Central GST @ {(computedTotals.effectiveTaxRate / 2).toFixed(1).replace(/\.0$/, '')}%):
-                          </span>
-                          <span className="font-mono font-medium text-slate-800">
-                            {fmtMoney(computedTotals.cgst)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between text-slate-600 text-[11px]">
-                          <span>
-                            SGST (State GST @ {(computedTotals.effectiveTaxRate / 2).toFixed(1).replace(/\.0$/, '')}%):
-                          </span>
-                          <span className="font-mono font-medium text-slate-800">
-                            {fmtMoney(computedTotals.sgst)}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    {taxType === 'INTER_STATE' && computedTotals.totalTax > 0 && (
-                      <div className="flex justify-between text-slate-600 text-[11px] pt-1.5 border-t border-slate-100">
-                        <span>
-                          IGST (Integrated GST @ {computedTotals.effectiveTaxRate.toFixed(1).replace(/\.0$/, '')}%):
-                        </span>
-                        <span className="font-mono font-medium text-slate-800">
-                          {fmtMoney(computedTotals.igst)}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="pt-3 border-t-2 border-slate-900 flex justify-between items-center text-slate-900">
-                      <span className="font-bold text-xs uppercase tracking-wider">Grand Total ({activeCurrency.code}):</span>
-                      <span className="font-black text-xl text-[#1d61e7] font-mono">
-                        {fmtMoney(computedTotals.grandTotal)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
               </div>
 
-              {/* 3. Customer Notes */}
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-800">Customer Note (Thank You Note)</label>
-                <textarea
-                  rows={2}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder={settings?.defaultNotes || "Thank you and looking forward to a fruitful relationship with our company."}
-                  className="w-full p-3 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] text-slate-800"
-                />
-                <p className="text-[11px] text-slate-400">
-                  Note printed above the Authorized Signatory on customer invoices.
-                </p>
+              {/* 3. Notes, Discount & Summary */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+                <div className="md:col-span-7 space-y-3">
+                  <div className="max-w-xs">
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Extra Overall Discount ({activeCurrency.symbol || activeCurrency.code})
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={totalDiscount}
+                      onChange={(e) => setTotalDiscount(parseFloat(e.target.value) || 0)}
+                      placeholder="0.00"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] font-mono font-semibold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Customer Note
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder={settings?.defaultNotes || "Thank you and looking forward to a fruitful relationship with our company."}
+                      className="w-full p-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] text-slate-800"
+                    />
+                  </div>
+                </div>
+
+                {/* Compact Totals Card */}
+                <div className="md:col-span-5 bg-slate-50/70 p-4 rounded-2xl border border-slate-200 space-y-2 text-xs">
+                  <div className="flex justify-between text-slate-600">
+                    <span>Subtotal</span>
+                    <span className="font-semibold text-slate-900 font-mono">
+                      {fmtMoney(computedTotals.subtotal)}
+                    </span>
+                  </div>
+
+                  {computedTotals.itemDiscountsTotal > 0 && (
+                    <div className="flex justify-between text-emerald-600">
+                      <span>Item Discounts</span>
+                      <span className="font-semibold font-mono">
+                        -{fmtMoney(computedTotals.itemDiscountsTotal)}
+                      </span>
+                    </div>
+                  )}
+
+                  {totalDiscount > 0 && (
+                    <div className="flex justify-between text-emerald-600">
+                      <span>Extra Discount</span>
+                      <span className="font-semibold font-mono">
+                        -{fmtMoney(totalDiscount)}
+                      </span>
+                    </div>
+                  )}
+
+                  {taxType === 'INTRA_STATE' && computedTotals.totalTax > 0 && (
+                    <>
+                      <div className="flex justify-between text-slate-600">
+                        <span>CGST ({(computedTotals.effectiveTaxRate / 2).toFixed(1).replace(/.0$/, '')}%)</span>
+                        <span className="font-mono text-slate-800">{fmtMoney(computedTotals.cgst)}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>SGST ({(computedTotals.effectiveTaxRate / 2).toFixed(1).replace(/.0$/, '')}%)</span>
+                        <span className="font-mono text-slate-800">{fmtMoney(computedTotals.sgst)}</span>
+                      </div>
+                    </>
+                  )}
+
+                  {taxType === 'INTER_STATE' && computedTotals.totalTax > 0 && (
+                    <div className="flex justify-between text-slate-600">
+                      <span>IGST ({computedTotals.effectiveTaxRate.toFixed(1).replace(/.0$/, '')}%)</span>
+                      <span className="font-mono text-slate-800">{fmtMoney(computedTotals.igst)}</span>
+                    </div>
+                  )}
+
+                  <div className="pt-2.5 border-t border-slate-300 flex justify-between items-center text-slate-900">
+                    <span className="font-bold uppercase tracking-wide">Grand Total ({activeCurrency.code})</span>
+                    <span className="font-black text-lg text-[#1d61e7] font-mono">
+                      {fmtMoney(computedTotals.grandTotal)}
+                    </span>
+                  </div>
+                </div>
               </div>
             </>
           )}

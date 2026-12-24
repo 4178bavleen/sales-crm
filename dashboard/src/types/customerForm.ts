@@ -3,6 +3,7 @@ import type { CustomerFormValues } from "./customer";
 export interface CustomerFormOptionItem {
   id: number;
   name: string;
+  industry?: string | null;
   email?: string | null;
   phone?: string | null;
   gstin?: string | null;

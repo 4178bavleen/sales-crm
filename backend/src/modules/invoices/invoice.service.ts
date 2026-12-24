@@ -1403,9 +1403,13 @@ export async function sendInvoiceEmail(invoiceId: number, input?: SendInvoiceEma
     }>`
   }
 
+  const hasTax =
+    invoice.taxType !== 'EXEMPT' &&
+    (Number(invoice.taxAmount) > 0 || (invoice.items || []).some((it) => Number(it.taxPercent) > 0))
+
   const subject =
     input?.subject ||
-    `Tax Invoice #${invoice.invoiceNumber} from ${settings.companyName || 'Vibrantick Infotech Solutions'}`
+    `${hasTax ? 'Tax ' : ''}Invoice #${invoice.invoiceNumber} from ${settings.companyName || 'Vibrantick Infotech Solutions'}`
 
   const clientName = invoice.customer?.primaryContact?.fullName || invoice.customer?.company?.name || 'Client'
 
@@ -1413,7 +1417,7 @@ export async function sendInvoiceEmail(invoiceId: number, input?: SendInvoiceEma
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 650px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;">
       <div style="border-bottom: 2px solid ${settings.brandColor || '#1d61e7'}; padding-bottom: 16px; margin-bottom: 20px;">
         <h2 style="color: #0f172a; margin: 0; font-size: 22px;">${settings.companyName}</h2>
-        <p style="color: #64748b; margin: 4px 0 0; font-size: 14px;">Official Tax Invoice & Receipt</p>
+        <p style="color: #64748b; margin: 4px 0 0; font-size: 14px;">Official ${hasTax ? 'Tax ' : ''}Invoice & Receipt</p>
       </div>
 
       <p style="color: #334155; font-size: 15px; line-height: 1.6;">

@@ -93,7 +93,7 @@ Organized into logical domains in PostgreSQL:
 - **Activity & Docs**: `Task`, `TaskRescheduleHistory`, `Activity`, `Meeting`, `MeetingParticipant`, `Document`, `DocumentVersion`.
 - **Targets & Imports**: `RevenueTarget`, `TargetChange`, `ImportBatch`, `ImportRow`.
 - **Proposals, Finance & Invoicing**: `Proposal`, `ProposalItem`, `FinancialTransaction`, `Invoice`, `InvoiceItem`, `InvoicePayment`, `InvoiceSetting`.
-- **System & Integration Settings**: `Notification`, `AuditLog`, `EmailSetting`, `WhatsAppSetting`, `FacebookSetting`, `SecuritySetting`, `AuthChallenge`.
+- **System, Messaging & Integration Settings**: `Conversation`, `ConversationParticipant`, `Message`, `Notification`, `AuditLog`, `EmailSetting`, `WhatsAppSetting`, `FacebookSetting`, `SecuritySetting`, `AuthChallenge`.
 
 ## 6. Module Relationships & Key Data Flows
 

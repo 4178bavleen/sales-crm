@@ -43,6 +43,22 @@ export interface CalendarEventsListResponse {
   };
 }
 
+export type CelebrationType = "BIRTHDAY" | "WORK_ANNIVERSARY";
+
+export interface CalendarCelebrationItem {
+  id: string;
+  userId: number;
+  name: string;
+  type: CelebrationType;
+  date: string;
+  daysUntil: number;
+  yearsCompleted: number | null;
+  avatarPath: string | null;
+  designation: string | null;
+  department: string | null;
+  roleName: string | null;
+}
+
 export interface CalendarOverviewResponse {
   year: number;
   month: number | null;
@@ -50,6 +66,8 @@ export interface CalendarOverviewResponse {
   monthEvents: CalendarHolidayEvent[];
   upcomingHolidays: CalendarHolidayEvent[];
   myApprovedLeaves: CalendarMyLeave[];
+  upcomingCelebrations?: CalendarCelebrationItem[];
+  yearCelebrations?: CalendarCelebrationItem[];
 }
 
 export interface SaveCalendarEventPayload {
