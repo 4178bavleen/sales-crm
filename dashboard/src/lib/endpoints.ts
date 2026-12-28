@@ -349,6 +349,15 @@ export const ENDPOINTS = {
     seedDefaults: "/calendar/seed-defaults",
     update: (id: number) => `/calendar/${id}`,
     delete: (id: number) => `/calendar/${id}`,
+    wishTemplates: {
+      list: "/calendar/wish-templates",
+      employees: "/calendar/wish-templates/employees",
+      create: "/calendar/wish-templates",
+      update: (id: number) => `/calendar/wish-templates/${id}`,
+      delete: (id: number) => `/calendar/wish-templates/${id}`,
+      employeePhoto: (userId: number) =>
+        `/calendar/wish-templates/employees/${userId}/photo`,
+    },
   },
 
 } as const;

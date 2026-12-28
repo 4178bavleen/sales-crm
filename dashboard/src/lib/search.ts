@@ -28,6 +28,7 @@ import {
   CalendarCheck2,
   CalendarOff,
   MessageSquare,
+  PartyPopper,
   Settings as SettingsIcon,
 } from "lucide-react";
 import { request } from "./api";
@@ -61,6 +62,7 @@ export const SYSTEM_PAGES: SystemPageItem[] = [
   { name: "Tasks", path: "/tasks", icon: CheckSquare, tags: ["tasks", "todos", "action items", "to-do list", "assignments", "deadlines", "pending"], permission: "tasks.view" },
   { name: "Meetings", path: "/meetings", icon: CalendarDays, tags: ["meetings", "demos", "calls", "calendar", "appointments", "conferences", "schedule"], permission: "meetings.view" },
   { name: "Calendar", path: "/calendar", icon: Calendar, tags: ["calendar", "holidays", "public holidays", "company events", "schedule", "events", "agenda", "month view", "timetable", "planner"], permission: ["calendar.view", "tasks.view", "meetings.view"] },
+  { name: "Manage Greetings", path: "/greetings", icon: PartyPopper, tags: ["greetings", "manage greetings", "birthday", "anniversary", "wish card", "templates", "celebrations"], permission: ["calendar.view", "calendar.manage"] },
   { name: "Products & Services", path: "/products-services", icon: Package, tags: ["products", "services", "catalog", "pricing", "inventory", "packages", "offerings", "rate card", "sku"], permission: "products_services.view" },
   { name: "Sales Targets", path: "/targets", icon: Target, tags: ["targets", "goals", "quotas", "sales targets", "revenue quota", "attainment", "performance", "forecast"], permission: "targets.view" },
   { name: "Reports", path: "/reports", icon: BarChart3, tags: ["reports", "analytics", "charts", "performance", "metrics", "sales reports", "conversion", "trends"], permission: "reports.view" },

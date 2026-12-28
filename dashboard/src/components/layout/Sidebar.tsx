@@ -15,6 +15,7 @@ import {
   PhoneCall,
   MessageSquare,
   Calendar,
+  PartyPopper,
   GitFork,
   Target,
   BarChart3,
@@ -203,6 +204,19 @@ const navSections: NavSection[] = [
         aliases: ["/my-salary"],
         hideForAdmin: true,
         permission: ["salary_slips.view_own", "salary_slips.view"],
+      },
+    ],
+  },
+  {
+    key: "greetings",
+    title: "Manage Greetings",
+    items: [
+      {
+        name: "Greetings & Templates",
+        path: "/greetings",
+        icon: PartyPopper,
+        aliases: ["/manage-greetings", "/wish-studio", "/greetings/studio"],
+        permission: ["calendar.view", "calendar.manage"],
       },
     ],
   },

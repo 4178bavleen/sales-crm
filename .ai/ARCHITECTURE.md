@@ -87,7 +87,7 @@ sequenceDiagram
 
 Organized into logical domains in PostgreSQL:
 
-- **Users, RBAC & HR**: `Role`, `Permission`, `RolePermission`, `Team`, `User`, `EmployeePhone`, `HrDepartment`, `HrDesignation`, `EmployeeProfile`, `Attendance`, `LeaveTypePolicy`, `LeaveRequest`, `PayrollRecord` (schema only), `EmployeeDocument`, `EmployeeDocumentRequirement`, `CalendarEvent`.
+- **Users, RBAC & HR**: `Role`, `Permission`, `RolePermission`, `Team`, `User`, `EmployeePhone`, `HrDepartment`, `HrDesignation`, `EmployeeProfile`, `Attendance`, `LeaveTypePolicy`, `LeaveRequest`, `PayrollRecord` (schema only), `EmployeeDocument`, `EmployeeDocumentRequirement`, `CalendarEvent`, `CelebrationTemplate`.
 - **Offer Letters & Salary Slips**: `OfferLetter`, `OfferLetterClause`, `OfferLetterStatusHistory`, `SalarySlip`, `SalarySlipItem`, `SalarySlipStatusHistory`.
 - **CRM Master & Entities**: `LeadSource`, `ProductService`, `Reason`, `PipelineStage`, `Company`, `Contact`, `Customer`, `Lead`, `LeadAssignment`, `Deal`, `DealStageHistory`.
 - **Activity & Docs**: `Task`, `TaskRescheduleHistory`, `Activity`, `Meeting`, `MeetingParticipant`, `Document`, `DocumentVersion`.

@@ -18,6 +18,7 @@ import Meetings from "./pages/meetings/Meetings";
 import Targets from "./pages/targets/Targets";
 import Reports from "./pages/reports/Reports";
 import Calendar from "./pages/calendar/Calendar";
+import ManageGreetings from "./pages/calendar/ManageGreetings";
 import Profile from "./pages/profile/Profile";
 import Employees from "./pages/users/Users";
 import EmployeeDetails from "./pages/users/EmployeeDetails";
@@ -122,6 +123,10 @@ function AppShell() {
             <Route path="/targets" element={<ProtectedRoute permission="targets.view"><Targets /></ProtectedRoute>} />
             <Route path="/reports" element={<ProtectedRoute permission="reports.view"><Reports /></ProtectedRoute>} />
             <Route path="/calendar" element={<ProtectedRoute permission={["calendar.view", "tasks.view", "meetings.view"]}><Calendar /></ProtectedRoute>} />
+            <Route path="/greetings" element={<ProtectedRoute permission={["calendar.view", "calendar.manage"]}><ManageGreetings /></ProtectedRoute>} />
+            <Route path="/manage-greetings" element={<ProtectedRoute permission={["calendar.view", "calendar.manage"]}><ManageGreetings /></ProtectedRoute>} />
+            <Route path="/greetings/studio" element={<ProtectedRoute permission={["calendar.view", "calendar.manage"]}><ManageGreetings /></ProtectedRoute>} />
+            <Route path="/wish-studio" element={<ProtectedRoute permission={["calendar.view", "calendar.manage"]}><ManageGreetings /></ProtectedRoute>} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/messages" element={<ProtectedRoute permission="messages.view"><Messages /></ProtectedRoute>} />
             <Route path="/notifications" element={<Notifications />} />

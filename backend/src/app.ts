@@ -117,6 +117,29 @@ app.get('/uploads/employee-avatars/:filename', async (req, res, next) => {
     next(err)
   }
 })
+app.get('/uploads/celebration-templates/:filename', async (req, res, next) => {
+  try {
+    const filename = path.basename(req.params.filename || '')
+    if (!filename) {
+      res.status(404).end()
+      return
+    }
+    const imagePath = `/uploads/celebration-templates/${filename}`
+    const tpl = await prisma.celebrationTemplate.findFirst({
+      where: { imagePath },
+      select: { imageData: true, imageMimeType: true },
+    })
+    if (!tpl?.imageData || tpl.imageData.length === 0) {
+      next()
+      return
+    }
+    res.setHeader('Content-Type', tpl.imageMimeType || 'image/png')
+    res.setHeader('Cache-Control', 'public, max-age=86400')
+    res.status(200).send(Buffer.from(tpl.imageData))
+  } catch (err) {
+    next(err)
+  }
+})
 app.use(requestLogger)
 
 app.get('/', (_req, res) => {

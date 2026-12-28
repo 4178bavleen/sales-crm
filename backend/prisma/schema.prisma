@@ -210,6 +210,11 @@ enum CalendarEventType {
 }
 
 // ---------------------------------------------------------------------
+enum CelebrationTemplateType {
+  BIRTHDAY
+  WORK_ANNIVERSARY
+}
+
 // 1. USERS & ACCESS
 // ---------------------------------------------------------------------
 
@@ -329,7 +334,9 @@ model User {
   salarySlipRequests       SalarySlipRequest[]        @relation("SalarySlipRequestEmployee")
   reviewedSalarySlipRequests SalarySlipRequest[]      @relation("SalarySlipRequestReviewer")
   createdCalendarEvents    CalendarEvent[]            @relation("CalendarEventCreatedBy")
-  updatedCalendarEvents    CalendarEvent[]            @relation("CalendarEventUpdatedBy")
+  updatedCalendarEvents        CalendarEvent[]            @relation("CalendarEventUpdatedBy")
+  createdCelebrationTemplates  CelebrationTemplate[]      @relation("CelebrationTemplateCreatedBy")
+  updatedCelebrationTemplates  CelebrationTemplate[]      @relation("CelebrationTemplateUpdatedBy")
   authChallenges           AuthChallenge[]
   createdConversations     Conversation[]             @relation("ConversationCreatedBy")
   conversationParticipants ConversationParticipant[]  @relation("ConversationParticipants")
@@ -949,6 +956,44 @@ model CalendarEvent {
 }
 
 // ---------------------------------------------------------------------
+model CelebrationTemplate {
+  id               Int                     @id @default(autoincrement())
+  name             String                  @db.VarChar(160)
+  type             CelebrationTemplateType
+  milestoneYear    Int?
+  imagePath        String                  @db.VarChar(500)
+  imageData        Bytes?
+  imageMimeType    String?                 @db.VarChar(100)
+  photoX           Float                   @default(50)
+  photoY           Float                   @default(40)
+  photoSize        Float                   @default(30)
+  photoShape       String                  @default("CIRCLE") @db.VarChar(20)
+  photoBorderColor String                  @default("#ffffff") @db.VarChar(30)
+  photoBorderWidth Int                     @default(6)
+  nameX            Float                   @default(50)
+  nameY            Float                   @default(66)
+  nameColor        String                  @default("#0f172a") @db.VarChar(30)
+  nameFontSize     Float                   @default(5)
+  messageX         Float                   @default(50)
+  messageY         Float                   @default(75)
+  messageColor     String                  @default("#475569") @db.VarChar(30)
+  messageFontSize  Float                   @default(2.7)
+  defaultMessage   String?                 @db.VarChar(300)
+  isDefault        Boolean                 @default(false)
+  isActive         Boolean                 @default(true)
+  createdById      Int?
+  updatedById      Int?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  createdBy User? @relation("CelebrationTemplateCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User? @relation("CelebrationTemplateUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([type, milestoneYear])
+  @@index([isActive])
+  @@map("celebration_templates")
+}
+
 // 2. MASTER DATA
 // ---------------------------------------------------------------------
 

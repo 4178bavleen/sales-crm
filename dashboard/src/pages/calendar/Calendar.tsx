@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   ChevronLeft,
   ChevronRight,
@@ -23,8 +23,11 @@ import {
   Trash2,
   Cake,
   Award,
+  Send,
 } from "lucide-react";
+import Avatar from "../../components/ui/Avatar";
 import CelebrationsCard from "../../components/ui/CelebrationsCard";
+import CelebrationWishModal from "../../components/ui/CelebrationWishModal";
 import { fetchMeetings } from "../../lib/meetings";
 import { request } from "../../lib/api";
 import { ENDPOINTS } from "../../lib/endpoints";
@@ -36,6 +39,7 @@ import {
   deleteCalendarEventApi,
   expandEventDates,
   fetchCalendarOverview,
+  formatAnniversaryMilestone,
   formatCalendarDateLabel,
   seedStandardHolidaysApi,
   updateCalendarEventApi,
@@ -50,7 +54,14 @@ import type {
 } from "../../types/calendar";
 
 type CalendarViewMode = "month" | "agenda" | "holidays";
-type FilterEventType = "all" | "holidays" | "leaves" | "meetings" | "tasks" | "overdue";
+type FilterEventType =
+  | "all"
+  | "holidays"
+  | "leaves"
+  | "celebrations"
+  | "meetings"
+  | "tasks"
+  | "overdue";
 
 interface CalendarTask {
   id: number;
@@ -72,7 +83,10 @@ function getTodayString(): string {
   ).padStart(2, "0")}`;
 }
 
-export function isTaskOverdue(task: CalendarTask, todayStr: string = getTodayString()): boolean {
+export function isTaskOverdue(
+  task: CalendarTask,
+  todayStr: string = getTodayString()
+): boolean {
   if (!task.dueAt) return false;
   const normalizedStatus = (task.status || "").toUpperCase();
   if (normalizedStatus === "COMPLETED" || normalizedStatus === "CANCELLED") return false;
@@ -164,14 +178,31 @@ function formatEndTime(isoString: string, durationMinutes: number = 30): string 
 
 export default function Calendar() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const session = getSession();
+  const currentUserId = session?.user?.id;
 
   const canManageCalendar = hasPermission("calendar.manage");
   const canViewMeetings = hasPermission("meetings.view");
   const canViewTasks = hasPermission("tasks.view");
+  const canSendMessage = hasPermission("messages.send");
 
   // Current view date (year & month)
-  const [currentDate, setCurrentDate] = useState(() => new Date());
-  const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
+  const initialDateParam = searchParams.get("date");
+  const [currentDate, setCurrentDate] = useState(() => {
+    if (initialDateParam && /^\d{4}-\d{2}-\d{2}$/.test(initialDateParam)) {
+      const [y, m] = initialDateParam.split("-").map(Number);
+      if (y && m) return new Date(y, m - 1, 1);
+    }
+    return new Date();
+  });
+  const [selectedDate, setSelectedDate] = useState<Date>(() => {
+    if (initialDateParam && /^\d{4}-\d{2}-\d{2}$/.test(initialDateParam)) {
+      const [y, m, d] = initialDateParam.split("-").map(Number);
+      if (y && m && d) return new Date(y, m - 1, d);
+    }
+    return new Date();
+  });
   const [viewMode, setViewMode] = useState<CalendarViewMode>("month");
   const [eventTypeFilter, setEventTypeFilter] = useState<FilterEventType>("all");
 
@@ -192,6 +223,8 @@ export default function Calendar() {
   const [previewMeeting, setPreviewMeeting] = useState<MeetingItem | null>(null);
   const [previewTask, setPreviewTask] = useState<CalendarTask | null>(null);
   const [previewHoliday, setPreviewHoliday] = useState<CalendarHolidayEvent | null>(null);
+  const [previewCelebration, setPreviewCelebration] =
+    useState<CalendarCelebrationItem | null>(null);
 
   // Admin Create/Edit Holiday Modal
   const [eventModalOpen, setEventModalOpen] = useState(false);
@@ -292,6 +325,27 @@ export default function Calendar() {
     setSelectedDate(today);
   };
 
+  const handleJumpToDate = useCallback((dateStr: string) => {
+    const parts = dateStr.slice(0, 10).split("-");
+    if (parts.length !== 3) return;
+    const y = Number(parts[0]);
+    const m = Number(parts[1]);
+    const d = Number(parts[2]);
+    if (!y || !m || !d) return;
+    setCurrentDate(new Date(y, m - 1, 1));
+    setSelectedDate(new Date(y, m - 1, d));
+    setViewMode("month");
+  }, []);
+
+  const handleOpenWishStudio = useCallback(
+    (item?: CalendarCelebrationItem) => {
+      navigate("/greetings", {
+        state: item ? { celebration: item } : undefined,
+      });
+    },
+    [navigate]
+  );
+
   const monthTitle = useMemo(() => {
     return new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(
       currentDate
@@ -299,6 +353,7 @@ export default function Calendar() {
   }, [currentDate]);
 
   const todayString = useMemo(() => getTodayString(), []);
+  const monthPrefix = `${year}-${String(month + 1).padStart(2, "0")}`;
 
   // Selected date key
   const selectedDateKey = useMemo(() => {
@@ -403,6 +458,19 @@ export default function Calendar() {
       setSeedingDefaults(false);
     }
   };
+
+  // Deduplicated celebrations list combining year & upcoming
+  const allCelebrations = useMemo(() => {
+    const seen = new Set<string>();
+    const merged: CalendarCelebrationItem[] = [];
+    [...upcomingCelebrations, ...yearCelebrations].forEach((c) => {
+      const key = `${c.type}:${c.userId}:${c.date}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      merged.push(c);
+    });
+    return merged;
+  }, [upcomingCelebrations, yearCelebrations]);
 
   // Days grid construction (Monday-first: Monday to Sunday)
   const calendarDays = useMemo(() => {
@@ -517,16 +585,12 @@ export default function Calendar() {
       getEntry(key).tasks.push(t);
     });
 
-    const seenCelebrations = new Set<string>();
-    [...yearCelebrations, ...upcomingCelebrations].forEach((c) => {
-      const dedupeKey = `${c.type}:${c.userId}:${c.date}`;
-      if (seenCelebrations.has(dedupeKey)) return;
-      seenCelebrations.add(dedupeKey);
+    allCelebrations.forEach((c) => {
       getEntry(c.date).celebrations.push(c);
     });
 
     return map;
-  }, [holidays, myLeaves, meetings, tasks, yearCelebrations, upcomingCelebrations]);
+  }, [holidays, myLeaves, meetings, tasks, allCelebrations]);
 
   // Events on selected day
   const selectedDayEvents = useMemo(() => {
@@ -548,7 +612,7 @@ export default function Calendar() {
     let meetingCount = 0;
     let taskCount = 0;
     let overdueCount = 0;
-    const monthPrefix = `${year}-${String(month + 1).padStart(2, "0")}`;
+    let celebrationCount = 0;
 
     holidays.forEach((h) => {
       const dates = expandEventDates(h.date, h.endDate);
@@ -579,21 +643,29 @@ export default function Calendar() {
       }
     });
 
+    allCelebrations.forEach((c) => {
+      if (c.date.startsWith(monthPrefix)) {
+        celebrationCount++;
+      }
+    });
+
     return {
       holidays: holidayCount,
       leaves: leaveCount,
+      celebrations: celebrationCount,
       meetings: meetingCount,
       tasks: taskCount,
       overdue: overdueCount,
-      total: holidayCount + leaveCount + meetingCount + taskCount,
+      total: holidayCount + leaveCount + celebrationCount + meetingCount + taskCount,
     };
-  }, [holidays, myLeaves, meetings, tasks, year, month, todayString]);
+  }, [holidays, myLeaves, meetings, tasks, allCelebrations, monthPrefix, todayString]);
 
   // Chronological Agenda List
   const agendaList = useMemo(() => {
     const list: Array<
       | { type: "holiday"; dateString: string; item: CalendarHolidayEvent }
       | { type: "leave"; dateString: string; item: CalendarMyLeave }
+      | { type: "celebration"; dateString: string; item: CalendarCelebrationItem }
       | { type: "meeting"; dateString: string; item: MeetingItem }
       | { type: "task"; dateString: string; item: CalendarTask }
     > = [];
@@ -608,6 +680,14 @@ export default function Calendar() {
       myLeaves.forEach((lv) => {
         list.push({ type: "leave", dateString: lv.startDate, item: lv });
       });
+    }
+
+    if (eventTypeFilter === "all" || eventTypeFilter === "celebrations") {
+      allCelebrations
+        .filter((c) => c.date.startsWith(monthPrefix))
+        .forEach((c) => {
+          list.push({ type: "celebration", dateString: c.date, item: c });
+        });
     }
 
     if (canViewMeetings && (eventTypeFilter === "all" || eventTypeFilter === "meetings")) {
@@ -640,6 +720,8 @@ export default function Calendar() {
   }, [
     holidays,
     myLeaves,
+    allCelebrations,
+    monthPrefix,
     meetings,
     tasks,
     eventTypeFilter,
@@ -660,21 +742,30 @@ export default function Calendar() {
 
   const nextUpcomingHoliday = upcomingHolidays[0] ?? null;
 
+  const toggleLegendFilter = (target: FilterEventType) => {
+    setEventTypeFilter((prev) => (prev === target ? "all" : target));
+  };
+
   return (
     <div className="space-y-4">
-      {/* 1. Streamlined Header */}
+      {/* 1. Polished Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-            Company Calendar
-          </h1>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Holidays, leaves, celebrations
-            {canViewMeetings || canViewTasks ? ", meetings & tasks" : ""} in one view.
-          </p>
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs">
+            <CalendarDays size={21} />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+              Company Calendar
+            </h1>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Holidays, leaves, birthdays &amp; work anniversaries
+              {canViewMeetings || canViewTasks ? ", meetings & tasks" : ""} in one view.
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => void loadData(true)}
@@ -729,6 +820,16 @@ export default function Calendar() {
         </div>
       )}
 
+      {/* Upcoming Birthdays & Work Anniversaries (Horizontal above Calendar) */}
+      <CelebrationsCard
+        celebrations={upcomingCelebrations}
+        variant="calendar"
+        layout="horizontal"
+        maxItems={3}
+        onSelectCelebration={setPreviewCelebration}
+        onBrowseAll={() => navigate("/greetings")}
+      />
+
       {loading && !refreshing && (
         <div className="flex items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white p-14 text-slate-500 shadow-xs">
           <Loader2 size={20} className="animate-spin text-blue-600" />
@@ -771,7 +872,7 @@ export default function Calendar() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {viewMode !== "holidays" && (
+          {(viewMode === "month" || viewMode === "agenda") && (
             <select
               aria-label="Filter calendar event type"
               value={eventTypeFilter}
@@ -781,6 +882,9 @@ export default function Calendar() {
               <option value="all">All ({currentMonthStats.total})</option>
               <option value="holidays">Holidays ({currentMonthStats.holidays})</option>
               <option value="leaves">My Leaves ({currentMonthStats.leaves})</option>
+              <option value="celebrations">
+                Birthdays &amp; Anniversaries ({currentMonthStats.celebrations})
+              </option>
               {canViewMeetings && (
                 <option value="meetings">Meetings ({currentMonthStats.meetings})</option>
               )}
@@ -793,7 +897,7 @@ export default function Calendar() {
             </select>
           )}
 
-          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+          <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-slate-50 p-0.5">
             <button
               type="button"
               onClick={() => setViewMode("month")}
@@ -833,15 +937,15 @@ export default function Calendar() {
 
       {/* 3. Main Workspace Area */}
       {viewMode === "month" ? (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-4">
-          {/* Month Calendar Grid (3 cols on xl) */}
-          <div className="xl:col-span-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs overflow-hidden flex flex-col justify-between">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          {/* Month Calendar Grid (8 cols on xl) */}
+          <div className="xl:col-span-8 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs overflow-hidden flex flex-col justify-between">
             {/* Days of week header */}
-            <div className="grid grid-cols-7 gap-px bg-slate-200 rounded-t-xl overflow-hidden border border-b-0 border-slate-200">
+            <div className="grid grid-cols-7 gap-px bg-slate-200/80 rounded-t-xl overflow-hidden border border-b-0 border-slate-200">
               {weekDayLabels.map((day) => (
                 <div
                   key={day.short}
-                  className={`py-2 text-center text-[11px] font-bold uppercase tracking-wider ${
+                  className={`py-2.5 text-center text-[11px] font-bold uppercase tracking-wider ${
                     day.isWeekend
                       ? "text-slate-400 bg-slate-50"
                       : "text-slate-600 bg-white"
@@ -854,7 +958,7 @@ export default function Calendar() {
             </div>
 
             {/* Calendar Cells Grid */}
-            <div className="grid grid-cols-7 gap-px bg-slate-200 rounded-b-xl overflow-hidden border border-slate-200">
+            <div className="grid grid-cols-7 gap-px bg-slate-200/80 rounded-b-xl overflow-hidden border border-slate-200">
               {calendarDays.map((cell) => {
                 const dayEvents = eventsByDate.get(cell.dateString);
 
@@ -862,6 +966,8 @@ export default function Calendar() {
                   eventTypeFilter === "all" || eventTypeFilter === "holidays";
                 const showLeaves =
                   eventTypeFilter === "all" || eventTypeFilter === "leaves";
+                const showCelebrations =
+                  eventTypeFilter === "all" || eventTypeFilter === "celebrations";
                 const showMeetings =
                   canViewMeetings &&
                   (eventTypeFilter === "all" || eventTypeFilter === "meetings");
@@ -873,23 +979,42 @@ export default function Calendar() {
 
                 const dayHolidays = showHolidays ? dayEvents?.holidays || [] : [];
                 const dayLeaves = showLeaves ? dayEvents?.leaves || [] : [];
+                const dayCelebrations = showCelebrations
+                  ? dayEvents?.celebrations || []
+                  : [];
                 const dayMeetings = showMeetings ? dayEvents?.meetings || [] : [];
-                const dayTasks = showTasks ? dayEvents?.tasks || [] : [];
-                const dayCelebrations =
-                  eventTypeFilter === "all" ? dayEvents?.celebrations || [] : [];
+                const dayTasks = showTasks
+                  ? eventTypeFilter === "overdue"
+                    ? (dayEvents?.tasks || []).filter((t) =>
+                        isTaskOverdue(t, todayString)
+                      )
+                    : dayEvents?.tasks || []
+                  : [];
 
                 const hasHoliday = dayHolidays.some((h) => h.type !== "COMPANY_EVENT");
+                const hasBirthday = dayCelebrations.some((c) => c.type === "BIRTHDAY");
+                const hasAnniversary = dayCelebrations.some(
+                  (c) => c.type === "WORK_ANNIVERSARY"
+                );
                 const isSelected = cell.dateString === selectedDateKey;
 
                 const boxBgStyle = !cell.isCurrentMonth
-                  ? "bg-slate-50/70 text-slate-400 hover:bg-slate-100/60"
+                  ? "bg-slate-50/75 text-slate-400 hover:bg-slate-100/60"
                   : hasHoliday
                   ? "bg-emerald-50/40 text-slate-800 hover:bg-emerald-50/70"
+                  : cell.isToday
+                  ? "bg-blue-50/35 text-slate-900 hover:bg-blue-50/55"
+                  : hasBirthday
+                  ? "bg-rose-50/45 text-slate-900 hover:bg-rose-50/75"
+                  : hasAnniversary
+                  ? "bg-amber-50/45 text-slate-900 hover:bg-amber-50/75"
                   : cell.isWeekend
                   ? "bg-slate-50/45 text-slate-700 hover:bg-slate-100/60"
                   : "bg-white text-slate-800 hover:bg-slate-50/80";
 
-                const selectionRing = isSelected ? "ring-2 ring-blue-600 ring-inset" : "";
+                const selectionRing = isSelected
+                  ? "ring-2 ring-blue-600 ring-inset bg-blue-50/20"
+                  : "";
 
                 const datePillStyle = cell.isToday
                   ? "bg-blue-600 text-white font-bold shadow-xs"
@@ -900,15 +1025,47 @@ export default function Calendar() {
                 const totalCellItems =
                   dayHolidays.length +
                   dayLeaves.length +
+                  dayCelebrations.length +
                   dayMeetings.length +
-                  dayTasks.length +
-                  dayCelebrations.length;
+                  dayTasks.length;
+
+                const celebrationChipLimit =
+                  eventTypeFilter === "celebrations"
+                    ? 3
+                    : dayHolidays.length + dayLeaves.length === 0
+                    ? 2
+                    : 1;
+
+                const shownCelebrations = dayCelebrations.slice(0, celebrationChipLimit);
+                const shownHolidays = dayHolidays.slice(0, 2);
+                const shownLeaves = dayLeaves.slice(
+                  0,
+                  dayHolidays.length > 0 ? 1 : 2
+                );
+                const remainingSlotBudget = Math.max(
+                  0,
+                  3 - shownHolidays.length - shownLeaves.length - shownCelebrations.length
+                );
+                const shownMeetings = dayMeetings.slice(
+                  0,
+                  remainingSlotBudget > 0 ? 1 : 0
+                );
+                const shownTasks = dayTasks.slice(
+                  0,
+                  remainingSlotBudget - shownMeetings.length > 0 ? 1 : 0
+                );
+                const visibleCount =
+                  shownHolidays.length +
+                  shownLeaves.length +
+                  shownCelebrations.length +
+                  shownMeetings.length +
+                  shownTasks.length;
 
                 return (
                   <div
                     key={cell.dateString}
                     onClick={() => setSelectedDate(cell.date)}
-                    className={`min-h-[98px] sm:min-h-[110px] p-1.5 sm:p-2 transition flex flex-col justify-between cursor-pointer ${boxBgStyle} ${selectionRing}`}
+                    className={`min-h-[104px] sm:min-h-[116px] p-1.5 sm:p-2 transition flex flex-col justify-between cursor-pointer ${boxBgStyle} ${selectionRing}`}
                   >
                     <div className="flex items-center justify-between gap-1">
                       <span
@@ -916,16 +1073,32 @@ export default function Calendar() {
                       >
                         {cell.dayNumber}
                       </span>
-                      {totalCellItems > 0 && (
-                        <span className="text-[10px] font-semibold text-slate-400">
-                          {totalCellItems}
-                        </span>
-                      )}
+
+                      <div className="flex items-center gap-1">
+                        {dayCelebrations.length > 0 && (
+                          <span
+                            title={`${dayCelebrations.length} celebration(s) on this date`}
+                            className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                              hasBirthday
+                                ? "bg-rose-100/90 text-rose-700"
+                                : "bg-amber-100/90 text-amber-800"
+                            }`}
+                          >
+                            {hasBirthday ? <Cake size={9} /> : null}
+                            {hasAnniversary ? <Award size={9} /> : null}
+                          </span>
+                        )}
+                        {totalCellItems > 0 && (
+                          <span className="text-[10px] font-semibold text-slate-400">
+                            {totalCellItems}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Chips List */}
-                    <div className="mt-1 flex-1 space-y-1 overflow-hidden">
-                      {dayHolidays.slice(0, 2).map((h) => {
+                    <div className="mt-1.5 flex-1 space-y-1 overflow-hidden">
+                      {shownHolidays.map((h) => {
                         const cfg = CALENDAR_EVENT_TYPE_CONFIG[h.type];
                         return (
                           <div
@@ -937,13 +1110,15 @@ export default function Calendar() {
                             title={`${h.title} (${cfg.label})`}
                             className={`flex items-center gap-1.5 truncate rounded-md px-1.5 py-0.5 text-[10px] font-semibold border transition cursor-pointer ${cfg.badgeClass}`}
                           >
-                            <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${cfg.dotClass}`} />
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full shrink-0 ${cfg.dotClass}`}
+                            />
                             <span className="truncate">{h.title}</span>
                           </div>
                         );
                       })}
 
-                      {dayLeaves.slice(0, dayHolidays.length > 0 ? 1 : 2).map((lv) => (
+                      {shownLeaves.map((lv) => (
                         <div
                           key={`lv-${lv.id}`}
                           title={`Approved Leave: ${lv.policyName}`}
@@ -954,93 +1129,95 @@ export default function Calendar() {
                         </div>
                       ))}
 
-                      {dayHolidays.length + dayLeaves.length < 2 &&
-                        dayMeetings.slice(0, 1).map((m) => {
-                          const isDone = m.status === "COMPLETED";
-                          const isCancelled = m.status === "CANCELLED";
-                          const chipColor = isDone
-                            ? "bg-emerald-100/90 text-emerald-900 border border-emerald-300/80"
-                            : isCancelled
-                            ? "bg-rose-100/90 text-rose-900 border border-rose-300/80"
-                            : "bg-blue-100/90 text-blue-900 border border-blue-300/80";
-                          const dotColor = isDone
-                            ? "bg-emerald-600"
-                            : isCancelled
-                            ? "bg-rose-600"
-                            : "bg-blue-600";
+                      {shownCelebrations.map((c) => {
+                        const isBirthday = c.type === "BIRTHDAY";
+                        return (
+                          <div
+                            key={c.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewCelebration(c);
+                            }}
+                            title={`${c.name} — ${
+                              isBirthday
+                                ? "Birthday (click to wish)"
+                                : formatAnniversaryMilestone(c.yearsCompleted)
+                            }`}
+                            className={`flex items-center gap-1.5 truncate rounded-md px-1.5 py-0.5 text-[10px] font-bold border shadow-2xs transition cursor-pointer ${
+                              isBirthday
+                                ? "bg-gradient-to-r from-rose-100 to-pink-100 text-rose-900 border-rose-300 hover:from-rose-200/80 hover:to-pink-200/80"
+                                : "bg-gradient-to-r from-amber-100 to-yellow-100 text-amber-900 border-amber-300 hover:from-amber-200/80 hover:to-yellow-200/80"
+                            }`}
+                          >
+                            {isBirthday ? (
+                              <Cake size={10} className="shrink-0 text-rose-600" />
+                            ) : (
+                              <Award size={10} className="shrink-0 text-amber-600" />
+                            )}
+                            <span className="truncate">{c.name}</span>
+                          </div>
+                        );
+                      })}
 
-                          return (
-                            <div
-                              key={`m-${m.id}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setPreviewMeeting(m);
-                              }}
-                              className={`flex items-center gap-1.5 truncate rounded-md px-1.5 py-0.5 text-[10px] font-medium cursor-pointer ${chipColor}`}
-                            >
-                              <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${dotColor}`} />
-                              <span className="truncate">{m.title}</span>
-                            </div>
-                          );
-                        })}
+                      {shownMeetings.map((m) => {
+                        const isDone = m.status === "COMPLETED";
+                        const isCancelled = m.status === "CANCELLED";
+                        const chipColor = isDone
+                          ? "bg-emerald-100/90 text-emerald-900 border border-emerald-300/80"
+                          : isCancelled
+                          ? "bg-rose-100/90 text-rose-900 border border-rose-300/80"
+                          : "bg-blue-100/90 text-blue-900 border border-blue-300/80";
+                        const dotColor = isDone
+                          ? "bg-emerald-600"
+                          : isCancelled
+                          ? "bg-rose-600"
+                          : "bg-blue-600";
 
-                      {dayHolidays.length + dayLeaves.length + dayMeetings.length < 2 &&
-                        dayTasks.slice(0, 1).map((t) => {
-                          const isOverdue = isTaskOverdue(t, todayString);
-                          return (
-                            <div
-                              key={`t-${t.id}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setPreviewTask(t);
-                              }}
-                              className={`flex items-center gap-1.5 truncate rounded-md px-1.5 py-0.5 text-[10px] font-medium cursor-pointer ${
-                                isOverdue
-                                  ? "bg-red-100 text-red-900 border border-red-300 font-semibold"
-                                  : "bg-amber-100/90 text-amber-900 border border-amber-300/80"
-                              }`}
-                            >
-                              {isOverdue ? (
-                                <AlertTriangle size={10} className="shrink-0 text-red-600" />
-                              ) : (
-                                <CheckSquare size={10} className="shrink-0 text-amber-700" />
-                              )}
-                              <span className="truncate">{t.title}</span>
-                            </div>
-                          );
-                        })}
+                        return (
+                          <div
+                            key={`m-${m.id}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewMeeting(m);
+                            }}
+                            className={`flex items-center gap-1.5 truncate rounded-md px-1.5 py-0.5 text-[10px] font-medium cursor-pointer ${chipColor}`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full shrink-0 ${dotColor}`}
+                            />
+                            <span className="truncate">{m.title}</span>
+                          </div>
+                        );
+                      })}
 
-                      {dayCelebrations.slice(0, 2).map((c) => {
-                          const isBirthday = c.type === "BIRTHDAY";
-                          return (
-                            <div
-                              key={c.id}
-                              title={`${c.name} — ${
-                                isBirthday
-                                  ? "Birthday"
-                                  : c.yearsCompleted
-                                  ? `${c.yearsCompleted} yr Work Anniversary`
-                                  : "Work Anniversary"
-                              }`}
-                              className={`flex items-center gap-1.5 truncate rounded-md px-1.5 py-0.5 text-[10px] font-semibold border ${
-                                isBirthday
-                                  ? "bg-rose-50 text-rose-800 border-rose-200/80"
-                                  : "bg-amber-50 text-amber-800 border-amber-200/80"
-                              }`}
-                            >
-                              {isBirthday ? (
-                                <Cake size={10} className="shrink-0 text-rose-600" />
-                              ) : (
-                                <Award size={10} className="shrink-0 text-amber-600" />
-                              )}
-                              <span className="truncate">{c.name}</span>
-                            </div>
-                          );
-                        })}
+                      {shownTasks.map((t) => {
+                        const isOverdue = isTaskOverdue(t, todayString);
+                        return (
+                          <div
+                            key={`t-${t.id}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewTask(t);
+                            }}
+                            className={`flex items-center gap-1.5 truncate rounded-md px-1.5 py-0.5 text-[10px] font-medium cursor-pointer ${
+                              isOverdue
+                                ? "bg-red-100 text-red-900 border border-red-300 font-semibold"
+                                : "bg-amber-100/90 text-amber-900 border border-amber-300/80"
+                            }`}
+                          >
+                            {isOverdue ? (
+                              <AlertTriangle size={10} className="shrink-0 text-red-600" />
+                            ) : (
+                              <CheckSquare size={10} className="shrink-0 text-amber-700" />
+                            )}
+                            <span className="truncate">{t.title}</span>
+                          </div>
+                        );
+                      })}
 
-                      {totalCellItems > 3 && (
-                        <div className="text-[9px] font-bold text-slate-500 pl-1">
-                          +{totalCellItems - 3} more
+                      {totalCellItems > visibleCount && (
+                        <div className="text-[9.5px] font-bold text-slate-500 pl-1">
+                          +{totalCellItems - visibleCount} more
                         </div>
                       )}
                     </div>
@@ -1049,31 +1226,109 @@ export default function Calendar() {
               })}
             </div>
 
-            {nextUpcomingHoliday && (
-              <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-emerald-100 bg-emerald-50/45 px-3 py-2 text-xs">
+            {/* Interactive Legend + Next Holiday Bar */}
+            <div className="mt-3 flex flex-col gap-2.5">
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="mr-1 font-semibold text-slate-400">Legend:</span>
                 <button
                   type="button"
-                  onClick={() => setPreviewHoliday(nextUpcomingHoliday)}
-                  className="flex min-w-0 items-center gap-2 text-left hover:underline cursor-pointer"
+                  onClick={() => toggleLegendFilter("holidays")}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold transition cursor-pointer ${
+                    eventTypeFilter === "holidays"
+                      ? "border-emerald-400 bg-emerald-50 text-emerald-800"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
                 >
-                  <CalendarHeart size={14} className="shrink-0 text-emerald-600" />
-                  <span className="font-semibold text-slate-700 truncate">
-                    Next Holiday: <strong className="text-slate-900">{nextUpcomingHoliday.title}</strong> ({formatCalendarDateLabel(nextUpcomingHoliday.date)})
-                  </span>
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  <span>Holidays</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => setViewMode("holidays")}
-                  className="shrink-0 font-semibold text-blue-600 hover:underline cursor-pointer"
+                  onClick={() => toggleLegendFilter("leaves")}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold transition cursor-pointer ${
+                    eventTypeFilter === "leaves"
+                      ? "border-sky-400 bg-sky-50 text-sky-800"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
                 >
-                  View all →
+                  <span className="h-2 w-2 rounded-full bg-sky-500" />
+                  <span>My Leaves</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => toggleLegendFilter("celebrations")}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold transition cursor-pointer ${
+                    eventTypeFilter === "celebrations"
+                      ? "border-rose-400 bg-rose-50 text-rose-800"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  <Cake size={11} className="text-rose-500" />
+                  <span>Birthdays</span>
+                  <span className="text-slate-300">/</span>
+                  <Award size={11} className="text-amber-500" />
+                  <span>Anniversaries</span>
+                </button>
+                {canViewMeetings && (
+                  <button
+                    type="button"
+                    onClick={() => toggleLegendFilter("meetings")}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold transition cursor-pointer ${
+                      eventTypeFilter === "meetings"
+                        ? "border-blue-400 bg-blue-50 text-blue-800"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span className="h-2 w-2 rounded-full bg-blue-600" />
+                    <span>Meetings</span>
+                  </button>
+                )}
+                {canViewTasks && (
+                  <button
+                    type="button"
+                    onClick={() => toggleLegendFilter("tasks")}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-semibold transition cursor-pointer ${
+                      eventTypeFilter === "tasks"
+                        ? "border-amber-400 bg-amber-50 text-amber-800"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span className="h-2 w-2 rounded-full bg-amber-500" />
+                    <span>Tasks</span>
+                  </button>
+                )}
               </div>
-            )}
+
+              {nextUpcomingHoliday && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-100 bg-emerald-50/45 px-3 py-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewHoliday(nextUpcomingHoliday)}
+                    className="flex min-w-0 items-center gap-2 text-left hover:underline cursor-pointer"
+                  >
+                    <CalendarHeart size={14} className="shrink-0 text-emerald-600" />
+                    <span className="font-semibold text-slate-700 truncate">
+                      Next Holiday:{" "}
+                      <strong className="text-slate-900">
+                        {nextUpcomingHoliday.title}
+                      </strong>{" "}
+                      ({formatCalendarDateLabel(nextUpcomingHoliday.date)})
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("holidays")}
+                    className="shrink-0 font-semibold text-blue-600 hover:underline cursor-pointer"
+                  >
+                    View all →
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* 4. Right Column: Day Agenda + Upcoming Holidays */}
-          <div className="space-y-4">
+          {/* 4. Right Column: Day Agenda */}
+          <div className="xl:col-span-4 space-y-4">
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col justify-between">
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
@@ -1113,7 +1368,7 @@ export default function Calendar() {
                 </div>
 
                 {/* Items on selected date */}
-                <div className="space-y-3 overflow-y-auto max-h-[380px] pr-0.5">
+                <div className="space-y-3 overflow-y-auto max-h-[540px] pr-0.5">
                   {selectedDayEvents.holidays.length === 0 &&
                   selectedDayEvents.leaves.length === 0 &&
                   selectedDayEvents.meetings.length === 0 &&
@@ -1134,6 +1389,71 @@ export default function Calendar() {
                     </div>
                   ) : (
                     <>
+                      {/* Birthdays & Work Anniversaries on this date */}
+                      {selectedDayEvents.celebrations.map((c) => {
+                        const isBirthday = c.type === "BIRTHDAY";
+                        const isSelf = c.userId === currentUserId;
+                        return (
+                          <div
+                            key={c.id}
+                            onClick={() => setPreviewCelebration(c)}
+                            className={`rounded-2xl border p-3.5 shadow-2xs transition hover:shadow-md cursor-pointer ${
+                              isBirthday
+                                ? "border-rose-200/90 bg-gradient-to-r from-rose-50/80 to-pink-50/40"
+                                : "border-amber-200/90 bg-gradient-to-r from-amber-50/80 to-yellow-50/40"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  isBirthday
+                                    ? "bg-rose-100 text-rose-800"
+                                    : "bg-amber-100 text-amber-800"
+                                }`}
+                              >
+                                {isBirthday ? <Cake size={10} /> : <Award size={10} />}
+                                {isBirthday
+                                  ? "BIRTHDAY"
+                                  : formatAnniversaryMilestone(c.yearsCompleted)}
+                              </span>
+
+                              {!isSelf && canSendMessage && (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-bold text-white ${
+                                    isBirthday ? "bg-rose-600" : "bg-amber-600"
+                                  }`}
+                                >
+                                  <Send size={9} />
+                                  Wish
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="mt-2.5 flex items-center gap-2.5">
+                              <Avatar
+                                name={c.name}
+                                seed={c.userId}
+                                src={c.avatarPath}
+                                size={36}
+                                className={`ring-2 ${
+                                  isBirthday ? "ring-rose-200" : "ring-amber-200"
+                                }`}
+                              />
+                              <div className="min-w-0">
+                                <h4 className="text-xs font-bold text-slate-900 truncate">
+                                  {c.name}
+                                </h4>
+                                {(c.designation || c.department) && (
+                                  <p className="mt-0.5 text-[11px] text-slate-600 truncate">
+                                    {[c.designation, c.department].filter(Boolean).join(" • ")}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+
                       {/* Holidays & Company Events */}
                       {selectedDayEvents.holidays.map((h) => {
                         const cfg = CALENDAR_EVENT_TYPE_CONFIG[h.type];
@@ -1252,63 +1572,17 @@ export default function Calendar() {
                                   {task.priority || "NORMAL"}
                                 </span>
                               </div>
-                              <p className="mt-1.5 text-xs font-bold text-slate-900">{task.title}</p>
+                              <p className="mt-1.5 text-xs font-bold text-slate-900">
+                                {task.title}
+                              </p>
                             </div>
                           );
                         })}
-
-                      {/* Birthdays & Work Anniversaries on this date */}
-                      {selectedDayEvents.celebrations.map((c) => {
-                        const isBirthday = c.type === "BIRTHDAY";
-                        return (
-                          <div
-                            key={c.id}
-                            className={`rounded-2xl border p-3.5 shadow-2xs ${
-                              isBirthday
-                                ? "border-rose-200/90 bg-rose-50/45"
-                                : "border-amber-200/90 bg-amber-50/45"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span
-                                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                  isBirthday
-                                    ? "bg-rose-100 text-rose-800"
-                                    : "bg-amber-100 text-amber-800"
-                                }`}
-                              >
-                                {isBirthday ? <Cake size={10} /> : <Award size={10} />}
-                                {isBirthday ? "BIRTHDAY" : "WORK ANNIVERSARY"}
-                              </span>
-                              {!isBirthday && c.yearsCompleted ? (
-                                <span className="text-[10px] font-bold text-amber-800">
-                                  {c.yearsCompleted === 1
-                                    ? "1st Year"
-                                    : `${c.yearsCompleted} Years`}
-                                </span>
-                              ) : null}
-                            </div>
-                            <h4 className="mt-2 text-xs font-bold text-slate-900">{c.name}</h4>
-                            {(c.designation || c.department) && (
-                              <p className="mt-0.5 text-[11px] text-slate-600">
-                                {[c.designation, c.department].filter(Boolean).join(" • ")}
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })}
                     </>
                   )}
                 </div>
               </div>
             </div>
-
-            {/* Upcoming Birthdays & Work Anniversaries Card */}
-            <CelebrationsCard
-              celebrations={upcomingCelebrations}
-              variant="calendar"
-              maxItems={8}
-            />
           </div>
         </div>
       ) : viewMode === "holidays" ? (
@@ -1449,8 +1723,8 @@ export default function Calendar() {
             <div>
               <h3 className="text-base font-bold text-slate-900">Chronological Timeline</h3>
               <p className="text-xs text-slate-500">
-                Holidays, leaves{canViewMeetings || canViewTasks ? ", meetings, and tasks" : ""}{" "}
-                organized by date
+                Holidays, leaves, celebrations
+                {canViewMeetings || canViewTasks ? ", meetings, and tasks" : ""} organized by date
               </p>
             </div>
             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600">
@@ -1540,6 +1814,62 @@ export default function Calendar() {
                   );
                 }
 
+                if (entry.type === "celebration") {
+                  const c = entry.item;
+                  const isBirthday = c.type === "BIRTHDAY";
+                  return (
+                    <div
+                      key={`agenda-c-${c.id}-${idx}`}
+                      onClick={() => setPreviewCelebration(c)}
+                      className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3.5 px-3.5 rounded-2xl transition cursor-pointer ${
+                        isBirthday ? "hover:bg-rose-50/50" : "hover:bg-amber-50/50"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3.5">
+                        <Avatar
+                          name={c.name}
+                          seed={c.userId}
+                          src={c.avatarPath}
+                          size={40}
+                          className={`ring-2 ${
+                            isBirthday ? "ring-rose-200" : "ring-amber-200"
+                          }`}
+                        />
+                        <div>
+                          <h4 className="text-xs font-bold text-slate-900 sm:text-sm">
+                            {c.name}
+                          </h4>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <span className="font-bold text-slate-800">
+                              {formatCalendarDateLabel(c.date)}
+                            </span>
+                            {(c.designation || c.department) && (
+                              <>
+                                <span>•</span>
+                                <span>
+                                  {[c.designation, c.department].filter(Boolean).join(" • ")}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold self-end sm:self-center ${
+                          isBirthday
+                            ? "border-rose-200 bg-rose-50 text-rose-700"
+                            : "border-amber-200 bg-amber-50 text-amber-800"
+                        }`}
+                      >
+                        {isBirthday ? <Cake size={11} /> : <Award size={11} />}
+                        {isBirthday
+                          ? "Birthday"
+                          : formatAnniversaryMilestone(c.yearsCompleted)}
+                      </span>
+                    </div>
+                  );
+                }
+
                 if (entry.type === "meeting") {
                   const m = entry.item;
                   const withWho = getMeetingWith(m);
@@ -1569,7 +1899,8 @@ export default function Calendar() {
                             <span className="font-bold text-slate-800">{entry.dateString}</span>
                             <span>•</span>
                             <span>
-                              {formatTime(m.startsAt)} - {formatEndTime(m.startsAt, m.durationMinutes)}
+                              {formatTime(m.startsAt)} -{" "}
+                              {formatEndTime(m.startsAt, m.durationMinutes)}
                             </span>
                           </div>
                         </div>
@@ -1627,6 +1958,15 @@ export default function Calendar() {
         </div>
       )}
 
+      {/* Celebration Quick-Wish & Details Modal */}
+      <CelebrationWishModal
+        celebration={previewCelebration}
+        onClose={() => setPreviewCelebration(null)}
+        onJumpToDate={handleJumpToDate}
+        onWishSent={(c) => showToast("success", `Wish sent to ${c.name}!`)}
+        onCreateWishCard={canManageCalendar ? handleOpenWishStudio : undefined}
+      />
+
       {/* Holiday / Event Preview Modal */}
       {previewHoliday && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
@@ -1664,7 +2004,9 @@ export default function Calendar() {
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
-                  <span className="text-[10px] font-bold uppercase text-slate-400">Pay Status</span>
+                  <span className="text-[10px] font-bold uppercase text-slate-400">
+                    Pay Status
+                  </span>
                   <p className="mt-0.5 font-bold text-slate-800">
                     {previewHoliday.type === "COMPANY_EVENT"
                       ? "Working Event"
@@ -1728,10 +2070,12 @@ export default function Calendar() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900">
-                  {editingEventId ? "Edit Holiday / Calendar Event" : "Add Holiday / Calendar Event"}
+                  {editingEventId
+                    ? "Edit Holiday / Calendar Event"
+                    : "Add Holiday / Calendar Event"}
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Visible on the Dashboard & Calendar to all employees and admins.
+                  Visible on the Dashboard &amp; Calendar to all employees and admins.
                 </p>
               </div>
               <button
@@ -1894,7 +2238,9 @@ export default function Calendar() {
                   <p className="mt-0.5 font-bold text-slate-800">{previewMeeting.status}</p>
                 </div>
                 <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
-                  <span className="text-[10px] font-bold uppercase text-slate-400">Organizer</span>
+                  <span className="text-[10px] font-bold uppercase text-slate-400">
+                    Organizer
+                  </span>
                   <p className="mt-0.5 font-bold text-slate-800">
                     {previewMeeting.organizer?.name || "Unassigned"}
                   </p>
@@ -1903,7 +2249,9 @@ export default function Calendar() {
 
               {previewMeeting.location && (
                 <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
-                  <span className="text-[10px] font-bold uppercase text-slate-400">Location</span>
+                  <span className="text-[10px] font-bold uppercase text-slate-400">
+                    Location
+                  </span>
                   <p className="mt-0.5 text-slate-800 flex items-center gap-1.5 break-all">
                     <MapPin size={13} className="shrink-0 text-slate-400" />
                     {previewMeeting.location}
@@ -1931,7 +2279,9 @@ export default function Calendar() {
               {previewMeeting.notes && (
                 <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
                   <span className="text-[10px] font-bold uppercase text-slate-400">Notes</span>
-                  <p className="mt-1 text-slate-700 whitespace-pre-wrap">{previewMeeting.notes}</p>
+                  <p className="mt-1 text-slate-700 whitespace-pre-wrap">
+                    {previewMeeting.notes}
+                  </p>
                 </div>
               )}
             </div>
@@ -1991,7 +2341,9 @@ export default function Calendar() {
                   <p className="mt-0.5 font-bold text-slate-800">{previewTask.status}</p>
                 </div>
                 <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
-                  <span className="text-[10px] font-bold uppercase text-slate-400">Priority</span>
+                  <span className="text-[10px] font-bold uppercase text-slate-400">
+                    Priority
+                  </span>
                   <p className="mt-0.5 font-bold text-amber-800 uppercase">
                     {previewTask.priority}
                   </p>

@@ -79,3 +79,72 @@ export interface SaveCalendarEventPayload {
   isOptional: boolean;
   description?: string | null;
 }
+
+export type CelebrationTemplateType = "BIRTHDAY" | "WORK_ANNIVERSARY";
+export type PhotoShape = "CIRCLE" | "ROUNDED" | "SQUARE";
+
+export interface CelebrationTemplate {
+  id: number;
+  name: string;
+  type: CelebrationTemplateType;
+  milestoneYear: number | null;
+  imagePath: string;
+  imageMimeType: string | null;
+  photoX: number;
+  photoY: number;
+  photoSize: number;
+  photoShape: PhotoShape;
+  photoBorderColor: string;
+  photoBorderWidth: number;
+  nameX: number;
+  nameY: number;
+  nameColor: string;
+  nameFontSize: number;
+  messageX: number;
+  messageY: number;
+  messageColor: string;
+  messageFontSize: number;
+  defaultMessage: string | null;
+  isDefault: boolean;
+  isActive: boolean;
+  createdById: number | null;
+  createdBy?: { id: number; name: string; email: string } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SaveWishTemplatePayload {
+  name: string;
+  type: CelebrationTemplateType;
+  milestoneYear?: number | null;
+  photoX: number;
+  photoY: number;
+  photoSize: number;
+  photoShape: PhotoShape;
+  photoBorderColor: string;
+  photoBorderWidth: number;
+  nameX: number;
+  nameY: number;
+  nameColor: string;
+  nameFontSize: number;
+  messageX: number;
+  messageY: number;
+  messageColor: string;
+  messageFontSize: number;
+  defaultMessage?: string | null;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+export interface WishTemplateEmployee {
+  id: number;
+  name: string;
+  email: string;
+  avatarPath: string | null;
+  designation: string | null;
+  department: string | null;
+  roleName: string | null;
+  dateOfBirth: string | null;
+  joiningDate: string | null;
+  yearsCompleted: number | null;
+}
