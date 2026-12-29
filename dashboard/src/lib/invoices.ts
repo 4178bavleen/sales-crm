@@ -5,6 +5,8 @@ import type {
   Invoice,
   InvoiceFilters,
   InvoiceListResponse,
+  InvoicePaymentFilters,
+  InvoicePaymentsLedgerResponse,
   InvoiceSetting,
   CreateInvoicePayload,
   UpdateInvoicePayload,
@@ -129,6 +131,51 @@ export async function recordInvoicePayment(id: number, payload: RecordPaymentPay
     body: payload,
   });
   return res?.data !== undefined ? res.data : res;
+}
+
+export async function fetchInvoicePaymentsLedger(
+  filters: InvoicePaymentFilters = {}
+): Promise<InvoicePaymentsLedgerResponse> {
+  const token = getToken();
+  const query = new URLSearchParams();
+
+  if (filters.page) query.set('page', String(filters.page));
+  if (filters.limit) query.set('limit', String(filters.limit));
+  if (filters.search?.trim()) query.set('search', filters.search.trim());
+  if (filters.paymentMethod) query.set('paymentMethod', filters.paymentMethod);
+  if (filters.customerId) query.set('customerId', String(filters.customerId));
+  if (filters.startDate) query.set('startDate', filters.startDate);
+  if (filters.endDate) query.set('endDate', filters.endDate);
+  if (filters.sortOrder) query.set('sortOrder', filters.sortOrder);
+
+  const qs = query.toString();
+  const url = `${ENDPOINTS.invoices.paymentsLedger}${qs ? `?${qs}` : ''}`;
+  const res = await request<any>(url, { token });
+  const data = res?.data !== undefined ? res.data : res;
+
+  return {
+    payments: data.payments || [],
+    openInvoices: data.openInvoices || [],
+    customerLedgers: data.customerLedgers || [],
+    summary: data.summary || {
+      totalCollected: 0,
+      collectedThisMonth: 0,
+      paymentCount: 0,
+      totalOutstanding: 0,
+      openInvoicesCount: 0,
+      overdueAmount: 0,
+      overdueCount: 0,
+    },
+    pagination: data.pagination || { page: 1, limit: 20, total: 0, totalPages: 1 },
+  };
+}
+
+export async function deleteInvoicePayment(paymentId: number): Promise<void> {
+  const token = getToken();
+  await request<any>(ENDPOINTS.invoices.deletePayment(paymentId), {
+    method: 'DELETE',
+    token,
+  });
 }
 
 export async function downloadInvoicePdf(id: number, invoiceNumber: string): Promise<void> {

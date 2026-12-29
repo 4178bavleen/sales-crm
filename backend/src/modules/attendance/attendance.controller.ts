@@ -5,14 +5,31 @@ import { getUserPermissions } from '../permission/permission.service.js'
 import * as attendanceService from './attendance.service.js'
 import { AttendanceServiceError, type AttendanceViewer } from './attendance.service.js'
 import {
+  attendanceTrackingQuerySchema,
   bulkAttendanceSchema,
   createAttendanceSchema,
   updateAttendanceSchema,
   listAttendanceSchema,
   monthlyAttendanceSchema,
+  selfBreakSchema,
   selfPunchSchema,
+  selfTodayQuerySchema,
   attendanceIdSchema,
 } from './attendance.validation.js'
+
+function extractPunchMeta(req: AuthenticatedRequest): attendanceService.PunchRequestMeta {
+  const forwarded = req.headers['x-forwarded-for']
+  const rawIp = Array.isArray(forwarded)
+    ? forwarded[0]
+    : typeof forwarded === 'string'
+    ? forwarded.split(',')[0]
+    : req.ip
+  const ua = req.headers['user-agent']
+  return {
+    ipAddress: rawIp ? rawIp.trim() : null,
+    deviceInfo: typeof ua === 'string' ? ua : null,
+  }
+}
 
 async function attendanceViewer(
   req: AuthenticatedRequest,
@@ -127,6 +144,40 @@ export async function getMonthlyAttendanceController(
   }
 }
 
+export async function getSelfTodayController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const viewer = await attendanceViewer(req)
+    if (!viewer) {
+      res.status(401).json({ success: false, message: 'Authentication required' })
+      return
+    }
+    const query = selfTodayQuerySchema.parse(req.query)
+    const data = await attendanceService.getSelfTodayAttendance(query, viewer)
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    handleError(error, res, next)
+  }
+}
+
+export async function getLiveAttendanceTrackingController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const query = attendanceTrackingQuerySchema.parse(req.query)
+    const viewer = await attendanceViewer(req)
+    const data = await attendanceService.getLiveAttendanceTracking(query, viewer)
+    res.status(200).json({ success: true, data })
+  } catch (error) {
+    handleError(error, res, next)
+  }
+}
+
 export async function selfCheckInController(
   req: AuthenticatedRequest,
   res: Response,
@@ -139,11 +190,59 @@ export async function selfCheckInController(
       return
     }
     const input = selfPunchSchema.parse(req.body ?? {})
-    const record = await attendanceService.selfCheckIn(input, viewer)
+    const record = await attendanceService.selfCheckIn(input, viewer, extractPunchMeta(req))
 
     res.status(200).json({
       success: true,
       message: 'Checked in successfully',
+      data: record,
+    })
+  } catch (error) {
+    handleError(error, res, next)
+  }
+}
+
+export async function selfBreakStartController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const viewer = await attendanceViewer(req)
+    if (!viewer) {
+      res.status(401).json({ success: false, message: 'Authentication required' })
+      return
+    }
+    const input = selfBreakSchema.parse(req.body ?? {})
+    const record = await attendanceService.selfBreakStart(input, viewer, extractPunchMeta(req))
+
+    res.status(200).json({
+      success: true,
+      message: 'Break started',
+      data: record,
+    })
+  } catch (error) {
+    handleError(error, res, next)
+  }
+}
+
+export async function selfBreakEndController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const viewer = await attendanceViewer(req)
+    if (!viewer) {
+      res.status(401).json({ success: false, message: 'Authentication required' })
+      return
+    }
+    const input = selfBreakSchema.parse(req.body ?? {})
+    const record = await attendanceService.selfBreakEnd(input, viewer, extractPunchMeta(req))
+
+    res.status(200).json({
+      success: true,
+      message: 'Break ended — work resumed',
       data: record,
     })
   } catch (error) {
@@ -163,7 +262,7 @@ export async function selfCheckOutController(
       return
     }
     const input = selfPunchSchema.parse(req.body ?? {})
-    const record = await attendanceService.selfCheckOut(input, viewer)
+    const record = await attendanceService.selfCheckOut(input, viewer, extractPunchMeta(req))
 
     res.status(200).json({
       success: true,

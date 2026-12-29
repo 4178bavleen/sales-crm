@@ -3,6 +3,10 @@ import { request } from "./api";
 import { ENDPOINTS } from "./endpoints";
 import {
   ATTENDANCE_STATUSES,
+  type AttendanceSessionState,
+  type AttendanceTrackingFilters,
+  type AttendanceTrackingResponse,
+  type AttendanceWorkMode,
   type BulkAttendanceInput,
   type BulkAttendanceResponse,
   type AttendanceFilters,
@@ -13,7 +17,9 @@ import {
   type AttendanceStatus,
   type MonthlyAttendanceFilters,
   type MonthlyAttendanceResponse,
+  type SelfBreakInput,
   type SelfPunchInput,
+  type SelfTodayResponse,
 } from "../types/attendance";
 
 function authToken(): string {
@@ -50,19 +56,110 @@ export async function fetchMonthlyAttendance(
   );
 }
 
-export async function selfCheckIn(input: SelfPunchInput = {}): Promise<AttendanceRecord> {
-  return request<AttendanceRecord>(ENDPOINTS.attendance.selfCheckIn, {
-    method: "POST",
-    body: input,
+export const ATTENDANCE_PUNCH_UPDATED_EVENT = "salesflow:attendance-punch-updated";
+
+export function dispatchAttendancePunchUpdated(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(ATTENDANCE_PUNCH_UPDATED_EVENT));
+  }
+}
+
+export async function fetchSelfTodayAttendance(date?: string): Promise<SelfTodayResponse> {
+  const qs = date ? `?date=${encodeURIComponent(date)}` : "";
+  return request<SelfTodayResponse>(`${ENDPOINTS.attendance.selfToday}${qs}`, {
     token: authToken(),
   });
 }
 
-export async function selfCheckOut(input: SelfPunchInput = {}): Promise<AttendanceRecord> {
-  return request<AttendanceRecord>(ENDPOINTS.attendance.selfCheckOut, {
+export async function selfCheckIn(input: SelfPunchInput = {}): Promise<AttendanceRecord> {
+  const record = await request<AttendanceRecord>(ENDPOINTS.attendance.selfCheckIn, {
     method: "POST",
     body: input,
     token: authToken(),
+  });
+  dispatchAttendancePunchUpdated();
+  return record;
+}
+
+export async function selfBreakStart(input: SelfBreakInput = {}): Promise<AttendanceRecord> {
+  const record = await request<AttendanceRecord>(ENDPOINTS.attendance.selfBreakStart, {
+    method: "POST",
+    body: input,
+    token: authToken(),
+  });
+  dispatchAttendancePunchUpdated();
+  return record;
+}
+
+export async function selfBreakEnd(input: SelfBreakInput = {}): Promise<AttendanceRecord> {
+  const record = await request<AttendanceRecord>(ENDPOINTS.attendance.selfBreakEnd, {
+    method: "POST",
+    body: input,
+    token: authToken(),
+  });
+  dispatchAttendancePunchUpdated();
+  return record;
+}
+
+export async function selfCheckOut(input: SelfPunchInput = {}): Promise<AttendanceRecord> {
+  const record = await request<AttendanceRecord>(ENDPOINTS.attendance.selfCheckOut, {
+    method: "POST",
+    body: input,
+    token: authToken(),
+  });
+  dispatchAttendancePunchUpdated();
+  return record;
+}
+
+export async function fetchAttendanceTracking(
+  filters: AttendanceTrackingFilters = {},
+): Promise<AttendanceTrackingResponse> {
+  const params = new URLSearchParams();
+  if (filters.date) params.set("date", filters.date);
+  if (filters.departmentId) params.set("departmentId", String(filters.departmentId));
+  if (filters.workMode) params.set("workMode", filters.workMode);
+  if (filters.sessionState) params.set("sessionState", filters.sessionState);
+  if (filters.search?.trim()) params.set("search", filters.search.trim());
+  const qs = params.toString();
+  return request<AttendanceTrackingResponse>(
+    `${ENDPOINTS.attendance.tracking}${qs ? `?${qs}` : ""}`,
+    { token: authToken() },
+  );
+}
+
+/** Captures browser GPS coordinates if granted within 2.5s; returns null gracefully otherwise. */
+export async function captureOptionalLocation(): Promise<{
+  latitude: number;
+  longitude: number;
+} | null> {
+  if (typeof navigator === "undefined" || !navigator.geolocation) return null;
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(null);
+      }
+    }, 2500);
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve({
+          latitude: Number(pos.coords.latitude.toFixed(7)),
+          longitude: Number(pos.coords.longitude.toFixed(7)),
+        });
+      },
+      () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(null);
+      },
+      { enableHighAccuracy: false, timeout: 2200, maximumAge: 60_000 },
+    );
   });
 }
 
@@ -256,6 +353,46 @@ export function exportAttendanceCsv(records: AttendanceRecord[]): void {
   link.download = `attendance-${new Date().toISOString().slice(0, 10)}.csv`;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+export const WORK_MODE_LABELS: Record<AttendanceWorkMode, string> = {
+  OFFICE: "Office",
+  WFH: "Work From Home",
+  FIELD_VISIT: "Field Visit",
+};
+
+export const WORK_MODE_BADGE_STYLES: Record<AttendanceWorkMode, string> = {
+  OFFICE: "bg-blue-50 text-[#1d61e7] border-blue-200",
+  WFH: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  FIELD_VISIT: "bg-amber-50 text-amber-800 border-amber-200",
+};
+
+export const SESSION_STATE_LABELS: Record<AttendanceSessionState, string> = {
+  NOT_CHECKED_IN: "Not Checked In",
+  WORKING: "Working",
+  ON_BREAK: "On Break",
+  CHECKED_OUT: "Checked Out",
+};
+
+export const SESSION_STATE_STYLES: Record<AttendanceSessionState, string> = {
+  NOT_CHECKED_IN: "bg-slate-100 text-slate-600 border-slate-200",
+  WORKING: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  ON_BREAK: "bg-amber-50 text-amber-800 border-amber-200",
+  CHECKED_OUT: "bg-slate-100 text-slate-700 border-slate-200",
+};
+
+export function formatElapsedHms(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  return [hrs, mins, secs].map((n) => String(n).padStart(2, "0")).join(":");
+}
+
+export function formatLogTimestamp(iso: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso;
+  return dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 export { ATTENDANCE_STATUSES };

@@ -10,6 +10,7 @@ import type {
   CreateInvoiceInput,
   UpdateInvoiceInput,
   ListInvoicesInput,
+  ListInvoicePaymentsInput,
   RecordPaymentInput,
   UpdateInvoiceSettingsInput,
   SendInvoiceEmailInput,
@@ -116,7 +117,6 @@ function resolveRecurrence(input: {
     nextGenerateAt,
   }
 }
-
 export function cleanAddress(raw?: string | null): string {
   if (!raw) return ''
   const segments = raw
@@ -1213,6 +1213,503 @@ export async function recordInvoicePayment(invoiceId: number, input: RecordPayme
   })
 
   return payment
+}
+
+/**
+ * Lists all recorded invoice payments (payment ledger) along with collection totals and open receivables.
+ */
+export async function listInvoicePayments(input: ListInvoicePaymentsInput) {
+  const page = input.page || 1
+  const limit = Math.min(100, input.limit || 20)
+  const skip = (page - 1) * limit
+
+  const invoiceFilter: Prisma.InvoiceWhereInput = {
+    deletedAt: null,
+  }
+  if (input.customerId) {
+    invoiceFilter.customerId = input.customerId
+  }
+
+  const where: Prisma.InvoicePaymentWhereInput = {
+    invoice: invoiceFilter,
+  }
+
+  if (input.paymentMethod) {
+    where.paymentMethod = input.paymentMethod
+  }
+
+  if (input.startDate || input.endDate) {
+    where.paymentDate = {}
+    if (input.startDate) {
+      where.paymentDate.gte = new Date(
+        input.startDate.includes('T') ? input.startDate : `${input.startDate}T00:00:00.000Z`,
+      )
+    }
+    if (input.endDate) {
+      where.paymentDate.lte = new Date(
+        input.endDate.includes('T') ? input.endDate : `${input.endDate}T23:59:59.999Z`,
+      )
+    }
+  }
+
+  if (input.search) {
+    const q = input.search.trim()
+    if (q) {
+      where.OR = [
+        { reference: { contains: q, mode: 'insensitive' } },
+        { notes: { contains: q, mode: 'insensitive' } },
+        { invoice: { invoiceNumber: { contains: q, mode: 'insensitive' } } },
+        { invoice: { customer: { company: { name: { contains: q, mode: 'insensitive' } } } } },
+        { invoice: { customer: { primaryContact: { fullName: { contains: q, mode: 'insensitive' } } } } },
+      ]
+    }
+  }
+
+  const now = new Date()
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0))
+  const todayDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0))
+
+  const [payments, total, allPaymentsSummary, thisMonthAgg, openInvoicesRows, allLedgerInvoices] = await Promise.all([
+    prisma.invoicePayment.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: [{ paymentDate: input.sortOrder || 'desc' }, { id: 'desc' }],
+      include: {
+        invoice: {
+          select: {
+            id: true,
+            invoiceNumber: true,
+            status: true,
+            currency: true,
+            grandTotal: true,
+            amountPaid: true,
+            amountDue: true,
+            issueDate: true,
+            dueDate: true,
+            customer: {
+              select: {
+                id: true,
+                company: { select: { id: true, name: true } },
+                primaryContact: { select: { id: true, fullName: true, email: true } },
+              },
+            },
+          },
+        },
+        financialTransaction: {
+          select: { id: true, status: true },
+        },
+      },
+    }),
+    prisma.invoicePayment.count({ where }),
+    prisma.invoicePayment.aggregate({
+      where: { invoice: { deletedAt: null } },
+      _sum: { amount: true },
+      _count: { id: true },
+    }),
+    prisma.invoicePayment.aggregate({
+      where: {
+        invoice: { deletedAt: null },
+        paymentDate: { gte: monthStart },
+      },
+      _sum: { amount: true },
+    }),
+    prisma.invoice.findMany({
+      where: {
+        deletedAt: null,
+        status: { notIn: ['CANCELLED', 'PAID'] },
+        amountDue: { gt: 0 },
+      },
+      orderBy: [{ dueDate: 'asc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        invoiceNumber: true,
+        status: true,
+        currency: true,
+        grandTotal: true,
+        amountPaid: true,
+        amountDue: true,
+        issueDate: true,
+        dueDate: true,
+        customer: {
+          select: {
+            id: true,
+            company: { select: { id: true, name: true } },
+            primaryContact: { select: { id: true, fullName: true, email: true } },
+          },
+        },
+      },
+    }),
+    prisma.invoice.findMany({
+      where: {
+        deletedAt: null,
+        status: { not: 'CANCELLED' },
+        ...(input.customerId ? { customerId: input.customerId } : {}),
+      },
+      orderBy: [{ issueDate: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        invoiceNumber: true,
+        status: true,
+        currency: true,
+        taxType: true,
+        taxAmount: true,
+        grandTotal: true,
+        amountPaid: true,
+        amountDue: true,
+        issueDate: true,
+        dueDate: true,
+        customerId: true,
+        customer: {
+          select: {
+            id: true,
+            company: { select: { id: true, name: true } },
+            primaryContact: { select: { id: true, fullName: true, email: true } },
+          },
+        },
+        items: {
+          select: {
+            quantity: true,
+            unitPrice: true,
+            discountPercent: true,
+            taxPercent: true,
+            lineTotal: true,
+          },
+        },
+        payments: {
+          orderBy: [{ paymentDate: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            amount: true,
+            paymentDate: true,
+            paymentMethod: true,
+            reference: true,
+            notes: true,
+          },
+        },
+      },
+    }),
+  ])
+
+  let totalOutstanding = 0
+  let overdueAmount = 0
+  let overdueCount = 0
+
+  const openInvoices = openInvoicesRows.map((inv) => {
+    const due = Number(inv.amountDue || 0)
+    totalOutstanding += due
+    const isOverdue = inv.dueDate < todayDate && inv.status !== 'DRAFT'
+    if (isOverdue) {
+      overdueAmount += due
+      overdueCount += 1
+    }
+    return {
+      ...inv,
+      isOverdue,
+    }
+  })
+
+  // Build hierarchical Customer -> Invoices -> Payments ledger tree
+  const customerLedgerMap = new Map<
+    string,
+    {
+      customerId: number | null
+      companyName: string
+      contactName: string | null
+      contactEmail: string | null
+      currency: string
+      mixedCurrencies: boolean
+      totalBilled: number
+      totalPaid: number
+      totalDue: number
+      invoiceCount: number
+      paymentCount: number
+      hasOverdue: boolean
+      invoices: Array<{
+        id: number
+        invoiceNumber: string
+        status: string
+        currency: string
+        taxType: string
+        taxAmount: number
+        issueDate: Date
+        dueDate: Date
+        isOverdue: boolean
+        grandTotal: number
+        amountPaid: number
+        amountDue: number
+        taxBreakdown: Array<{
+          rate: number
+          taxableAmount: number
+          taxAmount: number
+          cgst: number
+          sgst: number
+          igst: number
+          totalAmount: number
+        }>
+        payments: Array<{
+          id: number
+          amount: number
+          paymentDate: Date
+          paymentMethod: string
+          reference: string | null
+          notes: string | null
+        }>
+      }>
+    }
+  >()
+
+  for (const inv of allLedgerInvoices) {
+    const cid = inv.customer?.id ?? inv.customerId ?? null
+    const key = cid ? `cust-${cid}` : 'cust-unassigned'
+    const companyName = inv.customer?.company?.name || 'Direct / Unassigned Client'
+    const contactName = inv.customer?.primaryContact?.fullName || null
+    const contactEmail = inv.customer?.primaryContact?.email || null
+
+    const existing = customerLedgerMap.get(key) ?? {
+      customerId: cid,
+      companyName,
+      contactName,
+      contactEmail,
+      currency: inv.currency || 'INR',
+      mixedCurrencies: false,
+      totalBilled: 0,
+      totalPaid: 0,
+      totalDue: 0,
+      invoiceCount: 0,
+      paymentCount: 0,
+      hasOverdue: false,
+      invoices: [],
+    }
+
+    if (inv.currency && inv.currency !== existing.currency) {
+      existing.mixedCurrencies = true
+    }
+
+    const grandTotal = Number(inv.grandTotal || 0)
+    const amountPaid = Number(inv.amountPaid || 0)
+    const amountDue = Number(inv.amountDue || 0)
+    const isOverdue = amountDue > 0 && inv.dueDate < todayDate && inv.status !== 'DRAFT'
+
+    existing.totalBilled += grandTotal
+    existing.totalPaid += amountPaid
+    existing.totalDue += amountDue
+    existing.invoiceCount += 1
+    existing.paymentCount += inv.payments.length
+    if (isOverdue) existing.hasOverdue = true
+
+    const slabMap = new Map<
+      number,
+      {
+        rate: number
+        taxableAmount: number
+        taxAmount: number
+        cgst: number
+        sgst: number
+        igst: number
+        totalAmount: number
+      }
+    >()
+
+    for (const item of inv.items || []) {
+      const qty = Number(item.quantity) || 1
+      const price = Number(item.unitPrice) || 0
+      const discPct = Math.min(100, Math.max(0, Number(item.discountPercent) || 0))
+      const rate =
+        inv.taxType === 'EXEMPT'
+          ? 0
+          : Math.round(Math.min(100, Math.max(0, Number(item.taxPercent) || 0)) * 100) / 100
+
+      const rawTotal = qty * price
+      const itemDisc = rawTotal * (discPct / 100)
+      const taxable = Math.max(0, rawTotal - itemDisc)
+      const tax = taxable * (rate / 100)
+      const cgst = inv.taxType === 'INTRA_STATE' ? tax / 2 : 0
+      const sgst = inv.taxType === 'INTRA_STATE' ? tax / 2 : 0
+      const igst = inv.taxType === 'INTER_STATE' ? tax : 0
+
+      const bucket = slabMap.get(rate) ?? {
+        rate,
+        taxableAmount: 0,
+        taxAmount: 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+        totalAmount: 0,
+      }
+      bucket.taxableAmount += taxable
+      bucket.taxAmount += tax
+      bucket.cgst += cgst
+      bucket.sgst += sgst
+      bucket.igst += igst
+      bucket.totalAmount += taxable + tax
+      slabMap.set(rate, bucket)
+    }
+
+    const taxBreakdown = Array.from(slabMap.values())
+      .sort((a, b) => a.rate - b.rate)
+      .map((s) => ({
+        rate: s.rate,
+        taxableAmount: Math.round(s.taxableAmount * 100) / 100,
+        taxAmount: Math.round(s.taxAmount * 100) / 100,
+        cgst: Math.round(s.cgst * 100) / 100,
+        sgst: Math.round(s.sgst * 100) / 100,
+        igst: Math.round(s.igst * 100) / 100,
+        totalAmount: Math.round(s.totalAmount * 100) / 100,
+      }))
+
+    existing.invoices.push({
+      id: inv.id,
+      invoiceNumber: inv.invoiceNumber,
+      status: inv.status,
+      currency: inv.currency || 'INR',
+      taxType: inv.taxType,
+      taxAmount: Number(inv.taxAmount || 0),
+      issueDate: inv.issueDate,
+      dueDate: inv.dueDate,
+      isOverdue,
+      grandTotal,
+      amountPaid,
+      amountDue,
+      taxBreakdown,
+      payments: inv.payments.map((p) => ({
+        id: p.id,
+        amount: Number(p.amount || 0),
+        paymentDate: p.paymentDate,
+        paymentMethod: p.paymentMethod,
+        reference: p.reference,
+        notes: p.notes,
+      })),
+    })
+
+    customerLedgerMap.set(key, existing)
+  }
+
+  const customerLedgers = Array.from(customerLedgerMap.values())
+    .map((entry) => {
+      const totalBilled = Math.round(entry.totalBilled * 100) / 100
+      const totalPaid = Math.round(entry.totalPaid * 100) / 100
+      const totalDue = Math.round(entry.totalDue * 100) / 100
+      const ledgerStatus =
+        totalDue <= 0
+          ? 'SETTLED'
+          : entry.hasOverdue
+          ? 'OVERDUE'
+          : totalPaid > 0
+          ? 'PARTIAL'
+          : 'DUE'
+      return {
+        ...entry,
+        totalBilled,
+        totalPaid,
+        totalDue,
+        status: ledgerStatus,
+      }
+    })
+    .sort((a, b) => b.totalDue - a.totalDue || b.totalBilled - a.totalBilled)
+
+  return {
+    payments,
+    openInvoices,
+    customerLedgers,
+    summary: {
+      totalCollected: Math.round(Number(allPaymentsSummary._sum.amount || 0) * 100) / 100,
+      collectedThisMonth: Math.round(Number(thisMonthAgg._sum.amount || 0) * 100) / 100,
+      paymentCount: allPaymentsSummary._count.id,
+      totalOutstanding: Math.round(totalOutstanding * 100) / 100,
+      openInvoicesCount: openInvoices.length,
+      overdueAmount: Math.round(overdueAmount * 100) / 100,
+      overdueCount,
+    },
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    },
+  }
+}
+
+/**
+ * Deletes/reverses a recorded invoice payment and restores invoice balance & status.
+ */
+export async function deleteInvoicePayment(paymentId: number, userId: number) {
+  const existing = await prisma.invoicePayment.findUnique({
+    where: { id: paymentId },
+    include: {
+      invoice: {
+        select: {
+          id: true,
+          invoiceNumber: true,
+          grandTotal: true,
+          dueDate: true,
+          status: true,
+          deletedAt: true,
+        },
+      },
+    },
+  })
+
+  if (!existing || existing.invoice.deletedAt) {
+    throw new InvoiceServiceError('Payment record not found', 404)
+  }
+
+  if (existing.invoice.status === 'CANCELLED') {
+    throw new InvoiceServiceError('Cannot modify payments on a cancelled invoice', 400)
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.invoicePayment.delete({ where: { id: paymentId } })
+
+    const remainingAgg = await tx.invoicePayment.aggregate({
+      where: { invoiceId: existing.invoiceId },
+      _sum: { amount: true },
+    })
+
+    const grandTotal = Number(existing.invoice.grandTotal || 0)
+    const newAmountPaid = Math.round(Number(remainingAgg._sum.amount || 0) * 100) / 100
+    const newAmountDue = Math.max(0, Math.round((grandTotal - newAmountPaid) * 100) / 100)
+
+    const now = new Date()
+    const todayDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0))
+    const newStatus =
+      newAmountDue <= 0
+        ? 'PAID'
+        : newAmountPaid > 0
+        ? 'PARTIALLY_PAID'
+        : existing.invoice.dueDate < todayDate
+        ? 'OVERDUE'
+        : 'ISSUED'
+
+    await tx.invoice.update({
+      where: { id: existing.invoiceId },
+      data: {
+        amountPaid: new Prisma.Decimal(newAmountPaid),
+        amountDue: new Prisma.Decimal(newAmountDue),
+        status: newStatus,
+      },
+    })
+
+    if (existing.financialTransactionId) {
+      await tx.financialTransaction.updateMany({
+        where: { id: existing.financialTransactionId, deletedAt: null },
+        data: { deletedAt: new Date() },
+      })
+    }
+
+    return { paymentId, invoiceId: existing.invoiceId, newAmountPaid, newAmountDue, newStatus }
+  })
+
+  void logAudit({
+    actorId: userId,
+    action: 'DELETE_PAYMENT',
+    entityType: 'Invoice',
+    entityId: existing.invoiceId,
+    before: existing,
+    after: result,
+  })
+
+  return result
 }
 
 /**

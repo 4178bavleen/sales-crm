@@ -4,6 +4,8 @@ import { requirePermission } from '../permission/permission.middleware.js'
 import { requireAdmin } from '../users/user.middleware.js'
 import {
   listInvoicesController,
+  listInvoicePaymentsController,
+  deleteInvoicePaymentController,
   getInvoiceByIdController,
   createInvoiceController,
   updateInvoiceController,
@@ -34,6 +36,10 @@ router.get('/next-number', requirePermission('invoices.view'), getNextInvoiceNum
 
 // Supported currencies from backend
 router.get('/currencies', requirePermission('invoices.view'), getSupportedCurrenciesController)
+
+// Payment Ledger (must be defined before /:id)
+router.get('/payments', requirePermission('invoices.view'), listInvoicePaymentsController)
+router.delete('/payments/:paymentId', requirePermission('invoices.edit'), deleteInvoicePaymentController)
 
 // CRUD
 router.get('/', requirePermission('invoices.view'), listInvoicesController)

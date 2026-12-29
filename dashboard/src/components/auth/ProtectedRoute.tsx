@@ -50,7 +50,7 @@ export default function ProtectedRoute({
           to="/"
           className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 transition"
         >
-          Return to Dashboard
+          Return to Home
         </Link>
       </div>
     );

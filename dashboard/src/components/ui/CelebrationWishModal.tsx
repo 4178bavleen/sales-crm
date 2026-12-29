@@ -10,7 +10,6 @@ import {
   PartyPopper,
   Send,
   Sparkles,
-  User,
   Wand2,
   X,
 } from "lucide-react";
@@ -60,7 +59,7 @@ export default function CelebrationWishModal({
 function CelebrationWishModalContent({
   celebration,
   onClose,
-  onJumpToDate,
+  onJumpToDate: _onJumpToDate,
   onWishSent,
   onCreateWishCard,
 }: {
@@ -74,7 +73,6 @@ function CelebrationWishModalContent({
   const currentUserId = session?.user?.id;
   const canSendMessage = hasPermission("messages.send");
   const canViewMessages = hasPermission("messages.view");
-  const canViewEmployees = hasPermission("users.view");
 
   const templates = getQuickWishTemplates(celebration);
   const [wishText, setWishText] = useState(() => templates[0] || "");
@@ -339,30 +337,8 @@ function CelebrationWishModalContent({
                 </button>
               )}
 
-              {onJumpToDate && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onJumpToDate(celebration.date);
-                    onClose();
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
-                >
-                  <CalendarDays size={13} className="text-blue-600" />
-                  <span>View on Calendar</span>
-                </button>
-              )}
 
-              {canViewEmployees && (
-                <Link
-                  to={`/employees/${celebration.userId}`}
-                  onClick={onClose}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
-                >
-                  <User size={13} className="text-slate-500" />
-                  <span>Profile</span>
-                </Link>
-              )}
+          
             </div>
 
             <button

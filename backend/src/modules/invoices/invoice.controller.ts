@@ -9,6 +9,7 @@ import {
   createInvoiceSchema,
   updateInvoiceSchema,
   listInvoicesSchema,
+  listInvoicePaymentsSchema,
   recordPaymentSchema,
   updateInvoiceSettingsSchema,
   sendInvoiceEmailSchema,
@@ -207,6 +208,49 @@ export async function deleteInvoiceController(
     res.status(200).json({
       success: true,
       message: result.message,
+    })
+  } catch (error) {
+    handleError(error, res, next)
+  }
+}
+
+export async function listInvoicePaymentsController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const input = listInvoicePaymentsSchema.parse(req.query)
+    const result = await invoiceService.listInvoicePayments(input)
+    res.status(200).json({
+      success: true,
+      data: result,
+    })
+  } catch (error) {
+    handleError(error, res, next)
+  }
+}
+
+export async function deleteInvoicePaymentController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const userId = requireActorId(req, res)
+    if (!userId) return
+
+    const paymentId = parseInt(String(req.params.paymentId), 10)
+    if (isNaN(paymentId) || paymentId <= 0) {
+      res.status(400).json({ success: false, message: 'Invalid payment ID' })
+      return
+    }
+
+    const result = await invoiceService.deleteInvoicePayment(paymentId, userId)
+    res.status(200).json({
+      success: true,
+      message: 'Payment reversed and invoice balance updated',
+      data: result,
     })
   } catch (error) {
     handleError(error, res, next)

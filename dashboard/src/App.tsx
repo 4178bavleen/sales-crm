@@ -4,7 +4,6 @@ import Sidebar from "./components/layout/Sidebar";
 import Topbar from "./components/layout/Topbar";
 import RequireAuth from "./components/auth/RequireAuth";
 import { NotificationProvider } from "./context/NotificationContext";
-import { getSession } from "./lib/auth";
 import Dashboard from "./pages/dashboard/Dashboard";
 import Leads from "./pages/leads/Leads";
 import Contacts from "./pages/contacts/Contacts";
@@ -42,17 +41,27 @@ import InvoicesList from "./pages/invoices/InvoicesList";
 import InvoiceForm from "./pages/invoices/InvoiceForm";
 import InvoiceView from "./pages/invoices/InvoiceView";
 import InvoiceSettings from "./pages/invoices/InvoiceSettings";
+import Payments from "./pages/payments/Payments";
+import PaymentReportPage from "./pages/payments/PaymentReportPage";
+import GstSlabPage from "./pages/payments/GstSlabPage";
 import FacebookOAuthCallback from "./pages/settings/FacebookOAuthCallback";
 import Login from "./pages/login/Login";
 import NotFound from "./pages/NotFound";
-import ProtectedRoute from "./components/auth/ProtectedRoute";
+import ProtectedRoute, { hasPermission } from "./components/auth/ProtectedRoute";
 import PwaPrompts from "./components/pwa/PwaPrompts";
 import "./App.css";
 
 function HomeRedirect() {
-  const session = getSession();
-  const isAdmin = session?.user?.role?.toUpperCase() === "ADMIN";
-  return <Navigate to={isAdmin ? "/dashboard" : "/calendar"} replace />;
+  if (hasPermission(undefined, true)) {
+    return <Navigate to="/dashboard" replace />;
+  }
+  if (hasPermission(["calendar.view", "tasks.view", "meetings.view"])) {
+    return <Navigate to="/calendar" replace />;
+  }
+  if (hasPermission("reports.view")) {
+    return <Navigate to="/reports" replace />;
+  }
+  return <Navigate to="/profile" replace />;
 }
 
 const SIDEBAR_MINI_STORAGE_KEY = "salesflow.sidebar.mini";
@@ -174,6 +183,12 @@ function AppShell() {
             <Route path="/invoices/settings" element={<ProtectedRoute adminOnly permission="invoices.settings"><InvoiceSettings /></ProtectedRoute>} />
             <Route path="/invoices/:id" element={<ProtectedRoute permission="invoices.view"><InvoiceView /></ProtectedRoute>} />
             <Route path="/invoices/:id/edit" element={<ProtectedRoute permission="invoices.edit"><InvoiceForm /></ProtectedRoute>} />
+            <Route path="/payments" element={<ProtectedRoute permission="invoices.view"><Payments /></ProtectedRoute>} />
+            <Route path="/payment-ledger" element={<ProtectedRoute permission="invoices.view"><Payments /></ProtectedRoute>} />
+            <Route path="/payment-report" element={<ProtectedRoute permission="invoices.view"><PaymentReportPage /></ProtectedRoute>} />
+            <Route path="/payments/report" element={<ProtectedRoute permission="invoices.view"><PaymentReportPage /></ProtectedRoute>} />
+            <Route path="/gst-slabs" element={<ProtectedRoute permission="invoices.view"><GstSlabPage /></ProtectedRoute>} />
+            <Route path="/gst-slab" element={<ProtectedRoute permission="invoices.view"><GstSlabPage /></ProtectedRoute>} />
             <Route path="/settings/facebook/callback" element={<ProtectedRoute adminOnly><FacebookOAuthCallback /></ProtectedRoute>} />
             <Route path="*" element={<NotFound />} />
           </Routes>

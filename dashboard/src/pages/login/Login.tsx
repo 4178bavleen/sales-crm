@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -24,7 +24,6 @@ import "./login-responsive.css";
 
 export default function Login() {
   const navigate = useNavigate();
-  const location = useLocation();
 
   const [error, setError] = useState("");
   const [infoMessage, setInfoMessage] = useState("");
@@ -38,8 +37,6 @@ export default function Login() {
   const [mfaRemember, setMfaRemember] = useState(true);
   const [mfaCode, setMfaCode] = useState("");
   const [mfaResending, setMfaResending] = useState(false);
-
-  const from = (location.state as { from?: string } | null)?.from ?? "/";
 
   useEffect(() => {
     let cancelled = false;
@@ -69,7 +66,7 @@ export default function Login() {
         setMfaCode("");
         return;
       }
-      navigate(from, { replace: true });
+      navigate("/", { replace: true });
       return;
     }
 
@@ -100,7 +97,7 @@ export default function Login() {
     setPending(false);
 
     if (result.ok) {
-      navigate(from, { replace: true });
+      navigate("/", { replace: true });
       return;
     }
     setError(result.error);

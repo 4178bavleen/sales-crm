@@ -59,10 +59,38 @@ export const monthlyAttendanceSchema = z.object({
   search: z.string().trim().max(100).optional(),
 })
 
+export const ATTENDANCE_WORK_MODES = ['OFFICE', 'WFH', 'FIELD_VISIT'] as const
+export type AttendanceWorkMode = (typeof ATTENDANCE_WORK_MODES)[number]
+
 export const selfPunchSchema = z.object({
   date: dateSchema.optional(),
   time: timeSchema.optional(),
+  workMode: z.enum(ATTENDANCE_WORK_MODES).optional(),
   notes: z.string().trim().max(500).nullable().optional(),
+  latitude: z.coerce.number().min(-90).max(90).nullable().optional(),
+  longitude: z.coerce.number().min(-180).max(180).nullable().optional(),
+  address: z.string().trim().max(255).nullable().optional(),
+})
+
+export const selfBreakSchema = z.object({
+  date: dateSchema.optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+  workMode: z.enum(ATTENDANCE_WORK_MODES).optional(),
+  latitude: z.coerce.number().min(-90).max(90).nullable().optional(),
+  longitude: z.coerce.number().min(-180).max(180).nullable().optional(),
+  address: z.string().trim().max(255).nullable().optional(),
+})
+
+export const selfTodayQuerySchema = z.object({
+  date: dateSchema.optional(),
+})
+
+export const attendanceTrackingQuerySchema = z.object({
+  date: dateSchema.optional(),
+  departmentId: z.coerce.number().int().positive().optional(),
+  workMode: z.enum(ATTENDANCE_WORK_MODES).optional(),
+  sessionState: z.enum(['NOT_CHECKED_IN', 'WORKING', 'ON_BREAK', 'CHECKED_OUT']).optional(),
+  search: z.string().trim().max(100).optional(),
 })
 
 export const createAttendanceSchema = z
@@ -127,6 +155,9 @@ export const bulkAttendanceSchema = z
 export type ListAttendanceInput = z.infer<typeof listAttendanceSchema>
 export type MonthlyAttendanceInput = z.infer<typeof monthlyAttendanceSchema>
 export type SelfPunchInput = z.infer<typeof selfPunchSchema>
+export type SelfBreakInput = z.infer<typeof selfBreakSchema>
+export type SelfTodayQueryInput = z.infer<typeof selfTodayQuerySchema>
+export type AttendanceTrackingQueryInput = z.infer<typeof attendanceTrackingQuerySchema>
 export type CreateAttendanceInput = z.infer<typeof createAttendanceSchema>
 export type UpdateAttendanceInput = z.infer<typeof updateAttendanceSchema>
 export type BulkAttendanceInput = z.infer<typeof bulkAttendanceSchema>

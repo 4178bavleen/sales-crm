@@ -251,6 +251,8 @@ export const ENDPOINTS = {
 
   invoices: {
     list: "/invoices",
+    paymentsLedger: "/invoices/payments",
+    deletePayment: (paymentId: number) => `/invoices/payments/${paymentId}`,
     currencies: "/invoices/currencies",
     settings: "/invoices/settings",
     byId: (id: number) => `/invoices/${id}`,
@@ -267,7 +269,11 @@ export const ENDPOINTS = {
     list: "/attendance",
     options: "/attendance/options",
     monthly: "/attendance/monthly",
+    tracking: "/attendance/tracking",
+    selfToday: "/attendance/self/today",
     selfCheckIn: "/attendance/self/check-in",
+    selfBreakStart: "/attendance/self/break/start",
+    selfBreakEnd: "/attendance/self/break/end",
     selfCheckOut: "/attendance/self/check-out",
     bulk: "/attendance/bulk",
     byId: (id: number) => `/attendance/${id}`,
@@ -358,6 +364,10 @@ export const ENDPOINTS = {
       employeePhoto: (userId: number) =>
         `/calendar/wish-templates/employees/${userId}/photo`,
     },
+  },
+
+  dashboard: {
+    overview: "/dashboard/overview",
   },
 
 } as const;

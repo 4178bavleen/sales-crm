@@ -237,3 +237,122 @@ export interface InvoiceListResponse {
   };
   summary: InvoiceSummaryStats;
 }
+
+export interface InvoicePaymentLedgerInvoiceRef {
+  id: number;
+  invoiceNumber: string;
+  status: InvoiceStatus;
+  currency: string;
+  grandTotal: number | string;
+  amountPaid: number | string;
+  amountDue: number | string;
+  issueDate: string;
+  dueDate: string;
+  isOverdue?: boolean;
+  customer?: {
+    id: number;
+    company?: { id: number; name: string } | null;
+    primaryContact?: { id: number; fullName: string; email?: string | null } | null;
+  } | null;
+}
+
+export interface InvoicePaymentLedgerItem {
+  id: number;
+  invoiceId: number;
+  amount: number | string;
+  paymentDate: string;
+  paymentMethod: InvoicePaymentMethod;
+  reference?: string | null;
+  notes?: string | null;
+  financialTransactionId?: number | null;
+  createdAt: string;
+  invoice: InvoicePaymentLedgerInvoiceRef;
+  financialTransaction?: { id: number; status: string } | null;
+}
+
+export interface InvoicePaymentsLedgerSummary {
+  totalCollected: number;
+  collectedThisMonth: number;
+  paymentCount: number;
+  totalOutstanding: number;
+  openInvoicesCount: number;
+  overdueAmount: number;
+  overdueCount: number;
+}
+
+export interface CustomerLedgerPaymentNode {
+  id: number;
+  amount: number;
+  paymentDate: string;
+  paymentMethod: InvoicePaymentMethod;
+  reference?: string | null;
+  notes?: string | null;
+}
+
+export interface CustomerLedgerInvoiceTaxNode {
+  rate: number;
+  taxableAmount: number;
+  taxAmount: number;
+  cgst: number;
+  sgst: number;
+  igst: number;
+  totalAmount: number;
+}
+
+export interface CustomerLedgerInvoiceNode {
+  id: number;
+  invoiceNumber: string;
+  status: InvoiceStatus;
+  currency: string;
+  taxType?: InvoiceTaxType;
+  taxAmount?: number;
+  issueDate: string;
+  dueDate: string;
+  isOverdue: boolean;
+  grandTotal: number;
+  amountPaid: number;
+  amountDue: number;
+  taxBreakdown?: CustomerLedgerInvoiceTaxNode[];
+  payments: CustomerLedgerPaymentNode[];
+}
+
+export interface CustomerLedgerNode {
+  customerId: number | null;
+  companyName: string;
+  contactName: string | null;
+  contactEmail: string | null;
+  currency: string;
+  mixedCurrencies: boolean;
+  totalBilled: number;
+  totalPaid: number;
+  totalDue: number;
+  invoiceCount: number;
+  paymentCount: number;
+  hasOverdue: boolean;
+  status: 'SETTLED' | 'PARTIAL' | 'DUE' | 'OVERDUE';
+  invoices: CustomerLedgerInvoiceNode[];
+}
+
+export interface InvoicePaymentsLedgerResponse {
+  payments: InvoicePaymentLedgerItem[];
+  openInvoices: InvoicePaymentLedgerInvoiceRef[];
+  customerLedgers?: CustomerLedgerNode[];
+  summary: InvoicePaymentsLedgerSummary;
+  pagination: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+}
+
+export interface InvoicePaymentFilters {
+  page?: number;
+  limit?: number;
+  search?: string;
+  paymentMethod?: InvoicePaymentMethod;
+  customerId?: number;
+  startDate?: string;
+  endDate?: string;
+  sortOrder?: 'asc' | 'desc';
+}

@@ -72,6 +72,27 @@ export const listInvoicesSchema = z.object({
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 })
 
+export const listInvoicePaymentsSchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(100).default(20),
+  search: z.string().trim().optional(),
+  paymentMethod: z
+    .enum([
+      'CASH',
+      'BANK_TRANSFER',
+      'CREDIT_CARD',
+      'DEBIT_CARD',
+      'UPI',
+      'CHEQUE',
+      'OTHER',
+    ])
+    .optional(),
+  customerId: z.coerce.number().int().positive().optional(),
+  startDate: z.string().optional(),
+  endDate: z.string().optional(),
+  sortOrder: z.enum(['asc', 'desc']).default('desc'),
+})
+
 export const recordPaymentSchema = z.object({
   amount: z.number().positive('Payment amount must be greater than 0'),
   paymentDate: z.string().or(z.date()).transform((val) => new Date(val)).default(() => new Date()),
@@ -143,6 +164,7 @@ export const sendInvoiceWhatsAppSchema = z.object({
 export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>
 export type UpdateInvoiceInput = z.infer<typeof updateInvoiceSchema>
 export type ListInvoicesInput = z.infer<typeof listInvoicesSchema>
+export type ListInvoicePaymentsInput = z.infer<typeof listInvoicePaymentsSchema>
 export type RecordPaymentInput = z.infer<typeof recordPaymentSchema>
 export type UpdateInvoiceSettingsInput = z.infer<typeof updateInvoiceSettingsSchema>
 export type SendInvoiceEmailInput = z.infer<typeof sendInvoiceEmailSchema>

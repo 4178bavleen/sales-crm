@@ -44,6 +44,7 @@ import calendarRoutes from './modules/calendar/calendar.routes.js'
 import followUpRoutes from './modules/follow-ups/follow-up.routes.js'
 import dailyCallRoutes from './modules/daily-calls/daily-call.routes.js'
 import messageRoutes from './modules/messages/message.routes.js'
+import dashboardRoutes from './modules/dashboard/dashboard.routes.js'
 
 
 const app = express()
@@ -190,6 +191,7 @@ app.use('/api/v1/calendar', calendarRoutes)
 app.use('/api/v1/follow-ups', followUpRoutes)
 app.use('/api/v1/daily-calls', dailyCallRoutes)
 app.use('/api/v1/messages', messageRoutes)
+app.use('/api/v1/dashboard', dashboardRoutes)
 app.use(notFoundMiddleware)
 app.use(errorMiddleware)
 

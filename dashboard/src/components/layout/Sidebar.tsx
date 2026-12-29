@@ -25,6 +25,7 @@ import {
   UserCog,
   ShieldCheck,
   Package,
+  Percent,
   Bell,
   Shield,
   CreditCard,
@@ -136,6 +137,27 @@ const navSections: NavSection[] = [
         permission: "invoices.view",
       },
       {
+        name: "Payments",
+        path: "/payments",
+        icon: Wallet,
+        aliases: ["/payment-ledger"],
+        permission: "invoices.view",
+      },
+      {
+        name: "Payment Report",
+        path: "/payment-report",
+        icon: BarChart3,
+        aliases: ["/payments/report"],
+        permission: "invoices.view",
+      },
+      {
+        name: "GST Slab",
+        path: "/gst-slabs",
+        icon: Percent,
+        aliases: ["/gst-slab", "/finance/gst-slabs"],
+        permission: "invoices.view",
+      },
+      {
         name: "Invoice Settings",
         path: "/invoices/settings",
         icon: SlidersHorizontal,
@@ -170,7 +192,7 @@ const navSections: NavSection[] = [
         ],
       },
       {
-        name: "Leave Requests",
+        name: "Leave Tracker",
         path: "/leaves",
         icon: CalendarOff,
         aliases: ["/leave-management", "/leaves-management", "/my-leaves"],
@@ -562,6 +584,7 @@ export default function Sidebar({
                         to={path}
                         end={
                           path === "/" ||
+                          path === "/payments" ||
                           path === "/offer-letters" ||
                           path === "/salary-slips"
                         }
@@ -650,10 +673,10 @@ export default function Sidebar({
             <button
               type="button"
               onClick={() => {
-                signOut();
                 setProfileMenuOpen(false);
                 onMobileClose?.();
                 navigate("/login", { replace: true });
+                signOut();
               }}
               className="flex w-full items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
             >

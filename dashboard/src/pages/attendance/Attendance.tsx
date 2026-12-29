@@ -16,20 +16,30 @@ import {
 } from "lucide-react";
 import AttendanceReport from "./AttendanceReport";
 import AttendanceMonthlyView from "./AttendanceMonthlyView";
+import AttendanceTrackingView from "./AttendanceTrackingView";
 import {
   type AttendanceDepartmentOption,
   type AttendanceEmployeeOption,
   type AttendanceRecord,
+  type AttendanceSessionState,
   type AttendanceStatus,
+  type AttendanceWorkMode,
   type RegisterEntry,
 } from "../../types/attendance";
 import {
+  ATTENDANCE_PUNCH_UPDATED_EVENT,
+  SESSION_STATE_LABELS,
+  SESSION_STATE_STYLES,
+  WORK_MODE_LABELS,
   attendanceStatusLabel,
   attendanceStatusStyles,
+  captureOptionalLocation,
   currentTimeInputValue,
   fetchAttendance,
   fetchAttendanceOptions,
+  fetchSelfTodayAttendance,
   formatAttendanceTime,
+  formatElapsedHms,
   formatWorkingTime,
   parseShiftTimeToMinutes,
   saveBulkAttendance,
@@ -137,7 +147,7 @@ async function fetchRegisterData(selectedDate: string) {
 
 export default function Attendance() {
   const currentUserId = getSession()?.user.id;
-  const [activeTab, setActiveTab] = useState<"register" | "monthly" | "report">("register");
+  const [activeTab, setActiveTab] = useState<"register" | "tracking" | "monthly" | "report">("register");
   const [date, setDate] = useState(todayInputValue());
   const [employees, setEmployees] = useState<AttendanceEmployeeOption[]>([]);
   const [departments, setDepartments] = useState<AttendanceDepartmentOption[]>([]);
@@ -156,15 +166,19 @@ export default function Attendance() {
     canEdit: false,
     canDelete: false,
     canManage: false,
+    canViewAll: false,
   });
 
   const [todaySelfRecord, setTodaySelfRecord] = useState<AttendanceRecord | null>(null);
+  const [punchWorkMode, setPunchWorkMode] = useState<AttendanceWorkMode>("OFFICE");
   const [punchNote, setPunchNote] = useState("");
   const [punching, setPunching] = useState(false);
   const [punchError, setPunchError] = useState("");
   const [punchSuccess, setPunchSuccess] = useState("");
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const canWriteAny = perms.canManage || perms.canCreate || perms.canEdit || perms.canDelete;
+  const canViewTeamTracking = perms.canViewAll || canWriteAny;
 
   const canModifyRow = useCallback(
     (entry: RegisterEntry): boolean => {
@@ -185,12 +199,12 @@ export default function Attendance() {
   const loadTodaySelf = useCallback(async () => {
     if (!currentUserId) return;
     try {
-      const res = await fetchAttendance({
-        date: todayInputValue(),
-        userId: currentUserId,
-        limit: 1,
-      });
-      setTodaySelfRecord(res.records[0] ?? null);
+      const res = await fetchSelfTodayAttendance(todayInputValue());
+      setTodaySelfRecord(res.record);
+      if (res.record?.workMode) {
+        setPunchWorkMode(res.record.workMode);
+      }
+      setNowMs(Date.now());
     } catch {
       // Ignore silent self status errors
     }
@@ -208,11 +222,18 @@ export default function Attendance() {
           canCreate: isAdmin || codes.has("attendance.create"),
           canEdit: isAdmin || codes.has("attendance.edit"),
           canDelete: isAdmin || codes.has("attendance.delete"),
+          canViewAll: isAdmin || codes.has("attendance.viewAll"),
         });
       })
       .catch(() => {
         if (active) {
-          setPerms({ canCreate: false, canEdit: false, canDelete: false, canManage: false });
+          setPerms({
+            canCreate: false,
+            canEdit: false,
+            canDelete: false,
+            canManage: false,
+            canViewAll: false,
+          });
         }
       });
     return () => {
@@ -221,8 +242,46 @@ export default function Attendance() {
   }, []);
 
   useEffect(() => {
-    void loadTodaySelf();
-  }, [loadTodaySelf]);
+    if (!currentUserId) return;
+    let active = true;
+    fetchSelfTodayAttendance(todayInputValue())
+      .then((res) => {
+        if (!active) return;
+        setTodaySelfRecord(res.record);
+        if (res.record?.workMode === "OFFICE" || res.record?.workMode === "WFH") {
+          setPunchWorkMode(res.record.workMode);
+        }
+        setNowMs(Date.now());
+      })
+      .catch(() => undefined);
+
+    const handleSync = () => {
+      void loadTodaySelf();
+    };
+    window.addEventListener(ATTENDANCE_PUNCH_UPDATED_EVENT, handleSync);
+    return () => {
+      active = false;
+      window.removeEventListener(ATTENDANCE_PUNCH_UPDATED_EVENT, handleSync);
+    };
+  }, [currentUserId, loadTodaySelf]);
+
+  const selfSessionState: AttendanceSessionState = useMemo(() => {
+    if (!todaySelfRecord) return "NOT_CHECKED_IN";
+    if (todaySelfRecord.sessionState && todaySelfRecord.sessionState !== "ON_BREAK") {
+      return todaySelfRecord.sessionState;
+    }
+    if (todaySelfRecord.checkIn && !todaySelfRecord.checkOut) return "WORKING";
+    if (todaySelfRecord.checkIn && todaySelfRecord.checkOut) return "CHECKED_OUT";
+    return "NOT_CHECKED_IN";
+  }, [todaySelfRecord]);
+
+  useEffect(() => {
+    if (selfSessionState !== "WORKING") return;
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [selfSessionState]);
 
   useEffect(() => {
     let active = true;
@@ -271,6 +330,25 @@ export default function Attendance() {
     [employees, currentUserId],
   );
 
+  const liveWorkSeconds = useMemo(() => {
+    const base = (todaySelfRecord?.workingMinutes ?? 0) * 60;
+    if (selfSessionState !== "WORKING" || !todaySelfRecord?.activeSessionAt) return base;
+    const activeMs = nowMs - new Date(todaySelfRecord.activeSessionAt).getTime();
+    return base + Math.max(0, Math.floor(activeMs / 1000));
+  }, [todaySelfRecord, selfSessionState, nowMs]);
+
+  async function refreshRegisterAfterPunch(today: string) {
+    if (date === today) {
+      const refreshed = await fetchRegisterData(date);
+      const built = buildEntries(refreshed.employees, refreshed.records);
+      setEmployees(refreshed.employees);
+      setDepartments(refreshed.departments);
+      setEntries(built);
+      setInitialEntries(built);
+      setDirty(false);
+    }
+  }
+
   async function handlePunchIn() {
     setPunching(true);
     setPunchError("");
@@ -278,25 +356,22 @@ export default function Attendance() {
     try {
       const today = todayInputValue();
       const time = currentTimeInputValue();
+      const geo = await captureOptionalLocation();
       const updated = await selfCheckIn({
         date: today,
         time,
+        workMode: punchWorkMode,
         notes: punchNote.trim() || undefined,
+        latitude: geo?.latitude ?? null,
+        longitude: geo?.longitude ?? null,
       });
       setTodaySelfRecord(updated);
       setPunchNote("");
+      setNowMs(Date.now());
       setPunchSuccess(
-        `Checked in at ${formatAttendanceTime(updated.checkIn)} (${attendanceStatusLabel(updated.status)}).`,
+        `Checked in (${WORK_MODE_LABELS[updated.workMode ?? punchWorkMode]}) at ${formatAttendanceTime(updated.checkIn)}.`,
       );
-      if (date === today) {
-        const refreshed = await fetchRegisterData(date);
-        const built = buildEntries(refreshed.employees, refreshed.records);
-        setEmployees(refreshed.employees);
-        setDepartments(refreshed.departments);
-        setEntries(built);
-        setInitialEntries(built);
-        setDirty(false);
-      }
+      await refreshRegisterAfterPunch(today);
     } catch (error: unknown) {
       setPunchError(error instanceof Error ? error.message : "Unable to check in");
     } finally {
@@ -311,25 +386,22 @@ export default function Attendance() {
     try {
       const today = todayInputValue();
       const time = currentTimeInputValue();
+      const geo = await captureOptionalLocation();
       const updated = await selfCheckOut({
         date: today,
         time,
+        workMode: punchWorkMode,
         notes: punchNote.trim() || undefined,
+        latitude: geo?.latitude ?? null,
+        longitude: geo?.longitude ?? null,
       });
       setTodaySelfRecord(updated);
       setPunchNote("");
+      setNowMs(Date.now());
       setPunchSuccess(
         `Checked out at ${formatAttendanceTime(updated.checkOut)} (${formatWorkingTime(updated.workingMinutes)}).`,
       );
-      if (date === today) {
-        const refreshed = await fetchRegisterData(date);
-        const built = buildEntries(refreshed.employees, refreshed.records);
-        setEmployees(refreshed.employees);
-        setDepartments(refreshed.departments);
-        setEntries(built);
-        setInitialEntries(built);
-        setDirty(false);
-      }
+      await refreshRegisterAfterPunch(today);
     } catch (error: unknown) {
       setPunchError(error instanceof Error ? error.message : "Unable to check out");
     } finally {
@@ -564,9 +636,9 @@ export default function Attendance() {
         )}
       </div>
 
-      {/* Self Check-In / Check-Out Card */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 print:hidden">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      {/* Self Check-In / Check-Out & Live Timer Card */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 print:hidden space-y-3.5">
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex items-start gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#1d61e7]">
               <Clock size={20} />
@@ -574,6 +646,11 @@ export default function Attendance() {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-bold text-slate-900">Today&apos;s My Attendance</h2>
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${SESSION_STATE_STYLES[selfSessionState]}`}
+                >
+                  {SESSION_STATE_LABELS[selfSessionState]}
+                </span>
                 {todaySelfRecord && (
                   <span
                     className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${
@@ -594,67 +671,88 @@ export default function Attendance() {
                     }`
                   : ""}
                 {todaySelfRecord?.checkIn
-                  ? ` • In: ${formatAttendanceTime(todaySelfRecord.checkIn)}`
+                  ? ` • First In: ${formatAttendanceTime(todaySelfRecord.checkIn)}`
                   : " • Not checked in yet"}
                 {todaySelfRecord?.checkOut
-                  ? ` • Out: ${formatAttendanceTime(todaySelfRecord.checkOut)} (${formatWorkingTime(todaySelfRecord.workingMinutes)})`
+                  ? ` • Last Out: ${formatAttendanceTime(todaySelfRecord.checkOut)}`
                   : ""}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {(!todaySelfRecord?.checkIn || !todaySelfRecord?.checkOut) && (
-              <input
-                type="text"
-                value={punchNote}
-                onChange={(e) => setPunchNote(e.target.value)}
-                placeholder="Optional note (e.g. WFH / client visit)"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-700 outline-none focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:w-56"
-              />
+            {/* Live Elapsed Work Timer */}
+            <div className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-1.5 text-xs">
+              <span className="font-mono font-bold text-slate-900">
+                {formatElapsedHms(liveWorkSeconds)}
+              </span>
+            </div>
+
+            {(selfSessionState === "NOT_CHECKED_IN" || selfSessionState === "CHECKED_OUT") && (
+              <select
+                value={punchWorkMode}
+                onChange={(e) => setPunchWorkMode(e.target.value as AttendanceWorkMode)}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-[#1d61e7]"
+              >
+                <option value="OFFICE">Office</option>
+                <option value="WFH">Work From Home</option>
+              </select>
             )}
-            <button
-              type="button"
-              onClick={() => void handlePunchIn()}
-              disabled={
-                punching ||
-                Boolean(todaySelfRecord?.checkIn) ||
-                Boolean(
-                  todaySelfRecord &&
-                    ["ABSENT", "LEAVE", "HOLIDAY", "WEEKEND"].includes(todaySelfRecord.status),
-                )
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {punching ? <Loader2 size={14} className="animate-spin" /> : <LogIn size={14} />}
-              Check In
-            </button>
-            <button
-              type="button"
-              onClick={() => void handlePunchOut()}
-              disabled={
-                punching || !todaySelfRecord?.checkIn || Boolean(todaySelfRecord?.checkOut)
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {punching ? <Loader2 size={14} className="animate-spin" /> : <LogOut size={14} />}
-              Check Out
-            </button>
+
+            <input
+              type="text"
+              value={punchNote}
+              onChange={(e) => setPunchNote(e.target.value)}
+              placeholder="Optional note..."
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-700 outline-none focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:w-44"
+            />
+
+            {(selfSessionState === "NOT_CHECKED_IN" || selfSessionState === "CHECKED_OUT") && (
+              <button
+                type="button"
+                onClick={() => void handlePunchIn()}
+                disabled={
+                  punching ||
+                  Boolean(
+                    todaySelfRecord &&
+                      !todaySelfRecord.checkIn &&
+                      ["ABSENT", "LEAVE", "HOLIDAY", "WEEKEND"].includes(todaySelfRecord.status),
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+              >
+                {punching ? <Loader2 size={14} className="animate-spin" /> : <LogIn size={14} />}
+                {selfSessionState === "CHECKED_OUT" ? "Check In Again" : "Check In"}
+              </button>
+            )}
+
+            {selfSessionState === "WORKING" && (
+              <button
+                type="button"
+                onClick={() => void handlePunchOut()}
+                disabled={punching}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-900 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+              >
+                {punching ? <Loader2 size={14} className="animate-spin" /> : <LogOut size={14} />}
+                Check Out
+              </button>
+            )}
           </div>
         </div>
+
         {punchError && (
-          <p className="mt-2.5 text-xs font-medium text-rose-600">{punchError}</p>
+          <p className="text-xs font-medium text-rose-600">{punchError}</p>
         )}
         {punchSuccess && (
-          <p className="mt-2.5 text-xs font-semibold text-emerald-700">{punchSuccess}</p>
+          <p className="text-xs font-semibold text-emerald-700">{punchSuccess}</p>
         )}
       </section>
 
-      <div className="flex gap-1 border-b border-slate-200">
+      <div className="flex flex-wrap gap-1 border-b border-slate-200">
         <button
           type="button"
           onClick={() => setActiveTab("register")}
-          className={`-mb-px border-b-2 px-4 py-2.5 text-xs font-semibold transition sm:text-sm ${
+          className={`-mb-px border-b-2 px-4 py-2.5 text-xs font-semibold transition sm:text-sm cursor-pointer ${
             activeTab === "register"
               ? "border-[#1d61e7] text-[#1d61e7]"
               : "border-transparent text-slate-500 hover:text-slate-700"
@@ -662,6 +760,19 @@ export default function Attendance() {
         >
           Mark Attendance
         </button>
+        {canViewTeamTracking && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("tracking")}
+            className={`-mb-px border-b-2 px-4 py-2.5 text-xs font-semibold transition sm:text-sm cursor-pointer ${
+              activeTab === "tracking"
+                ? "border-[#1d61e7] text-[#1d61e7]"
+                : "border-transparent text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            Live Tracking
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setActiveTab("monthly")}
@@ -975,6 +1086,7 @@ export default function Attendance() {
           </section>
         </>
       )}
+      {activeTab === "tracking" && canViewTeamTracking && <AttendanceTrackingView />}
       {activeTab === "monthly" && <AttendanceMonthlyView departments={departments} />}
       {activeTab === "report" && (
         <AttendanceReport employees={employees} departments={departments} />

@@ -44,7 +44,7 @@ Internal Sales CRM & HRMS web application for managing the full sales lifecycle 
 | `backend/src/config/env.ts` | Zod-validated environment variables (`NODE_ENV`, `PORT`, `DATABASE_URL`, `FRONTEND_URL`, `JWT_SECRET`) |
 | `backend/src/config/database.ts` | Shared `PrismaClient` instance using `@prisma/adapter-pg` |
 | `backend/src/common/` | `AsyncLocalStorage` request context (`request-context.ts`), `AppError` (`AppErrors.ts`), error/logger/404 middleware, and `reminder-scheduler.service.ts` |
-| `backend/src/modules/` | Feature modules (31 directories — see Section 4) |
+| `backend/src/modules/` | Feature modules (32 directories — see Section 4) |
 | `backend/prisma/schema.prisma` | Complete PostgreSQL schema (CRM, Finance, HRMS, Calendar, Offer Letters, Salary Slips, Messaging, Settings, Audit) |
 | `backend/prisma/migrations/` | Versioned SQL migrations (40 migrations as of `20261224153000_add_internal_messaging`) |
 | `backend/prisma/seed/` | Seed scripts (`index.ts`, `role.seed.ts`, `permission.seed.ts`, `admin.seed.ts`, `leadSource.seed.ts`, `pipelineStage.seed.ts`, `target.seed.ts`) |
@@ -55,7 +55,7 @@ Internal Sales CRM & HRMS web application for managing the full sales lifecycle 
 | `dashboard/src/lib/api.ts` | Fetch wrapper (`request<T>`) and `ApiError` |
 | `dashboard/src/lib/auth.ts` | Session storage (`localStorage` key `salesflow.session`) and `useSyncExternalStore` subscription |
 | `dashboard/src/lib/search.ts` | Global search (`SYSTEM_PAGES` + cross-module queries) |
-| `dashboard/src/pages/` | Feature page directories (30 directories) |
+| `dashboard/src/pages/` | Feature page directories (31 directories) |
 | `docs/PROJECT_FLOW.md` | Older user/developer guide (note: some sections predate newer modules; verify against code) |
 
 ## 4. Application Modules
@@ -64,11 +64,11 @@ Backend modules under `backend/src/modules/`:
 - **Access & Users**: `auth`, `permission`, `users` (`user.routes.ts` + `user-detail.routes.ts`), `audit`, `security`
 - **Sales & CRM**: `leads`, `contacts`, `customers`, `deals`, `products-services`, `proposals`, `tasks`, `activities`, `meetings`, `targets`, `reports`, `documents`
 - **Finance**: `invoices`, `expenses`
-- **HRMS, Calendar, Offer Letters & Salary Slips**: `attendance`, `leaves`, `calendar`, `employee-documents`, `offer-letters`, `salary-slips`
+- **HRMS, Calendar, Offer Letters & Salary Slips**: `attendance`, `leaves`, `calendar`, `employee-documents`, `offer-letters`, `salary-slips`, `dashboard` (admin executive HRMS + sales overview)
 - **Messaging & Integrations**: `messages`, `notifications`, `email`, `whatsapp`, `facebook`
 
 Frontend page folders under `dashboard/src/pages/`:
-- `login`, `dashboard`, `leads`, `follow-ups`, `daily-calls`, `tasks`, `meetings`, `calendar`, `contacts`, `customers`, `deals`, `products-services`, `proposals`, `targets`, `reports`, `documents`, `invoices`, `expenses`, `attendance`, `leaves`, `employee-documents`, `offer-letters`, `salary-slips`, `users`, `permissions`, `audit-logs`, `messages`, `notifications`, `settings`, `profile`.
+- `login`, `dashboard`, `leads`, `follow-ups`, `daily-calls`, `tasks`, `meetings`, `calendar`, `contacts`, `customers`, `deals`, `products-services`, `proposals`, `targets`, `reports`, `documents`, `invoices`, `payments`, `expenses`, `attendance`, `leaves`, `employee-documents`, `offer-letters`, `salary-slips`, `users`, `permissions`, `audit-logs`, `messages`, `notifications`, `settings`, `profile`.
 
 ## 5. Database & Data Modeling Patterns
 

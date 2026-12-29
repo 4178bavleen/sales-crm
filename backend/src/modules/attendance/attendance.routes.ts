@@ -6,7 +6,11 @@ import {
   getMonthlyAttendanceController,
   getAttendanceOptionsController,
   getAttendanceByIdController,
+  getSelfTodayController,
+  getLiveAttendanceTrackingController,
   selfCheckInController,
+  selfBreakStartController,
+  selfBreakEndController,
   selfCheckOutController,
   saveBulkAttendanceController,
   createAttendanceController,
@@ -29,6 +33,14 @@ const ATTENDANCE_READ_PERMISSIONS = [
   'attendance.delete',
 ]
 
+const ATTENDANCE_TEAM_TRACK_PERMISSIONS = [
+  'attendance.viewAll',
+  'attendance.manage',
+  'attendance.create',
+  'attendance.edit',
+  'attendance.delete',
+]
+
 router.get(
   '/options',
   requireAnyPermission(...ATTENDANCE_READ_PERMISSIONS),
@@ -39,16 +51,16 @@ router.get(
   requireAnyPermission(...ATTENDANCE_READ_PERMISSIONS),
   getMonthlyAttendanceController,
 )
-router.post(
-  '/self/check-in',
-  requireAnyPermission(...ATTENDANCE_READ_PERMISSIONS),
-  selfCheckInController,
+router.get(
+  '/tracking',
+  requireAnyPermission(...ATTENDANCE_TEAM_TRACK_PERMISSIONS),
+  getLiveAttendanceTrackingController,
 )
-router.post(
-  '/self/check-out',
-  requireAnyPermission(...ATTENDANCE_READ_PERMISSIONS),
-  selfCheckOutController,
-)
+router.get('/self/today', getSelfTodayController)
+router.post('/self/check-in', selfCheckInController)
+router.post('/self/break/start', selfBreakStartController)
+router.post('/self/break/end', selfBreakEndController)
+router.post('/self/check-out', selfCheckOutController)
 router.post(
   '/bulk',
   requireAnyPermission('attendance.manage', 'attendance.create', 'attendance.edit', 'attendance.delete'),

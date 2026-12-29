@@ -36,6 +36,7 @@ import {
   getNotificationMetadata,
 } from "../../lib/notifications";
 import { executeGlobalSearch, matchSystemPages } from "../../lib/search";
+import TopbarPunchWidget from "../attendance/TopbarPunchWidget";
 import type {
   SearchCategory,
   SearchLeadResult,
@@ -1107,6 +1108,7 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
 
         {/* Right: Actions */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 lg:gap-3">
+          <TopbarPunchWidget />
           {hasPermission("messages.view") && (
             <button
               type="button"
@@ -1432,9 +1434,9 @@ export default function Topbar({ onMenuClick }: { onMenuClick?: () => void }) {
                 <button
                   type="button"
                   onClick={() => {
-                    signOut();
                     setShowProfile(false);
                     navigate("/login", { replace: true });
+                    signOut();
                   }}
                   className="flex w-full items-center gap-3 px-4 py-2.5 text-xs text-rose-600 hover:bg-rose-50 cursor-pointer"
                 >

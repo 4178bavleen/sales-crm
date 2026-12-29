@@ -170,6 +170,26 @@ enum AttendanceStatus {
   HOLIDAY
 }
 
+enum AttendanceWorkMode {
+  OFFICE
+  WFH
+  FIELD_VISIT
+}
+
+enum AttendanceSessionState {
+  NOT_CHECKED_IN
+  WORKING
+  ON_BREAK
+  CHECKED_OUT
+}
+
+enum AttendanceLogEventType {
+  CHECK_IN
+  BREAK_START
+  BREAK_END
+  CHECK_OUT
+}
+
 enum LeaveType {
   CASUAL
   SICK
@@ -314,6 +334,7 @@ model User {
   hrManagedProfiles     EmployeeProfile[]      @relation("EmployeeManager")
   hrHeadedDepartments   HrDepartment[]         @relation("HRDepartmentHead")
   hrAttendance          Attendance[]           @relation("HRAttendance")
+  attendanceLogs        AttendanceLog[]        @relation("HRAttendanceLogs")
   hrLeaveRequests       LeaveRequest[]         @relation("HRLeaveEmployee")
   hrApprovedLeaves      LeaveRequest[]         @relation("HRLeaveApprover")
   hrHandoverLeaves      LeaveRequest[]         @relation("HRLeaveHandoverEmployee")
@@ -472,22 +493,60 @@ model EmployeeProfile {
 }
 
 model Attendance {
-  id             Int              @id @default(autoincrement())
-  userId         Int
-  date           DateTime         @db.Date
-  checkIn        DateTime?
-  checkOut       DateTime?
-  status         AttendanceStatus @default(PRESENT)
-  workingMinutes Int              @default(0)
-  notes          String?
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  id              Int                    @id @default(autoincrement())
+  userId          Int
+  date            DateTime               @db.Date
+  checkIn         DateTime?
+  checkOut        DateTime?
+  status          AttendanceStatus       @default(PRESENT)
+  workingMinutes  Int                    @default(0)
+  breakMinutes    Int                    @default(0)
+  sessionState    AttendanceSessionState @default(NOT_CHECKED_IN)
+  workMode        AttendanceWorkMode     @default(OFFICE)
+  activeSessionAt DateTime?
+  activeBreakAt   DateTime?
+  checkInLat      Decimal?               @db.Decimal(10, 7)
+  checkInLng      Decimal?               @db.Decimal(10, 7)
+  checkInAddress  String?                @db.VarChar(255)
+  checkInIp       String?                @db.VarChar(64)
+  checkOutLat     Decimal?               @db.Decimal(10, 7)
+  checkOutLng     Decimal?               @db.Decimal(10, 7)
+  checkOutAddress String?                @db.VarChar(255)
+  checkOutIp      String?                @db.VarChar(64)
+  notes           String?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
 
-  user User @relation("HRAttendance", fields: [userId], references: [id], onDelete: Cascade)
+  user User            @relation("HRAttendance", fields: [userId], references: [id], onDelete: Cascade)
+  logs AttendanceLog[]
 
   @@unique([userId, date])
   @@index([date])
+  @@index([date, sessionState])
   @@map("hr_attendance")
+}
+
+model AttendanceLog {
+  id           Int                    @id @default(autoincrement())
+  attendanceId Int
+  userId       Int
+  eventType    AttendanceLogEventType
+  eventAt      DateTime               @default(now())
+  workMode     AttendanceWorkMode     @default(OFFICE)
+  latitude     Decimal?               @db.Decimal(10, 7)
+  longitude    Decimal?               @db.Decimal(10, 7)
+  address      String?                @db.VarChar(255)
+  ipAddress    String?                @db.VarChar(64)
+  deviceInfo   String?                @db.VarChar(255)
+  notes        String?
+  createdAt    DateTime               @default(now())
+
+  attendance Attendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+  user       User       @relation("HRAttendanceLogs", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([attendanceId, eventAt])
+  @@index([userId, eventAt])
+  @@map("hr_attendance_logs")
 }
 
 model LeaveTypePolicy {

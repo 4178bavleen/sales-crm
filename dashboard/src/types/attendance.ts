@@ -10,6 +10,38 @@ export const ATTENDANCE_STATUSES = [
 
 export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number];
 
+export const ATTENDANCE_WORK_MODES = ["OFFICE", "WFH", "FIELD_VISIT"] as const;
+export type AttendanceWorkMode = (typeof ATTENDANCE_WORK_MODES)[number];
+
+export const ATTENDANCE_SESSION_STATES = [
+  "NOT_CHECKED_IN",
+  "WORKING",
+  "ON_BREAK",
+  "CHECKED_OUT",
+] as const;
+export type AttendanceSessionState = (typeof ATTENDANCE_SESSION_STATES)[number];
+
+export type AttendanceLogEventType =
+  | "CHECK_IN"
+  | "BREAK_START"
+  | "BREAK_END"
+  | "CHECK_OUT";
+
+export type AttendanceLogItem = {
+  id: number;
+  attendanceId: number;
+  userId: number;
+  eventType: AttendanceLogEventType;
+  eventAt: string;
+  workMode: AttendanceWorkMode;
+  latitude?: string | number | null;
+  longitude?: string | number | null;
+  address?: string | null;
+  ipAddress?: string | null;
+  deviceInfo?: string | null;
+  notes?: string | null;
+};
+
 export type AttendanceDepartmentOption = {
   id: number;
   name: string;
@@ -22,6 +54,8 @@ export type AttendanceUser = {
   role: { name: string };
   employeeProfile?: {
     employeeCode: string | null;
+    avatarPath?: string | null;
+    designationTitle?: string | null;
     shiftStart?: string | null;
     shiftEnd?: string | null;
     department?: AttendanceDepartmentOption | null;
@@ -36,7 +70,21 @@ export type AttendanceRecord = {
   checkOut: string | null;
   status: AttendanceStatus;
   workingMinutes: number;
+  breakMinutes?: number;
+  sessionState?: AttendanceSessionState;
+  workMode?: AttendanceWorkMode;
+  activeSessionAt?: string | null;
+  activeBreakAt?: string | null;
+  checkInLat?: string | number | null;
+  checkInLng?: string | number | null;
+  checkInAddress?: string | null;
+  checkInIp?: string | null;
+  checkOutLat?: string | number | null;
+  checkOutLng?: string | number | null;
+  checkOutAddress?: string | null;
+  checkOutIp?: string | null;
   notes: string | null;
+  logs?: AttendanceLogItem[];
   createdAt: string;
   updatedAt: string;
   user: AttendanceUser;
@@ -97,7 +145,63 @@ export type AttendanceOptionsResponse = {
 export type SelfPunchInput = {
   date?: string;
   time?: string;
+  workMode?: AttendanceWorkMode;
   notes?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  address?: string | null;
+};
+
+export type SelfBreakInput = {
+  date?: string;
+  workMode?: AttendanceWorkMode;
+  notes?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  address?: string | null;
+};
+
+export type SelfTodayResponse = {
+  date: string;
+  serverNow: string;
+  shiftStart: string | null;
+  shiftEnd: string | null;
+  record: AttendanceRecord | null;
+};
+
+export type AttendanceTrackingFilters = {
+  date?: string;
+  departmentId?: number;
+  workMode?: AttendanceWorkMode;
+  sessionState?: AttendanceSessionState;
+  search?: string;
+};
+
+export type AttendanceTrackingItem = {
+  user: AttendanceUser;
+  sessionState: AttendanceSessionState;
+  isLeaveOrAbsent: boolean;
+  liveWorkingMinutes: number;
+  liveBreakMinutes: number;
+  attendance: AttendanceRecord | null;
+};
+
+export type AttendanceTrackingSummary = {
+  totalEmployees: number;
+  workingNow: number;
+  onBreak: number;
+  checkedOut: number;
+  notCheckedIn: number;
+  onLeaveOrAbsent: number;
+  byWorkMode: Record<AttendanceWorkMode, number>;
+};
+
+export type AttendanceTrackingResponse = {
+  date: string;
+  serverNow: string;
+  summary: AttendanceTrackingSummary;
+  departments: AttendanceDepartmentOption[];
+  items: AttendanceTrackingItem[];
 };
 
 export type AttendanceFormValues = {
