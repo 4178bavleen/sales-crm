@@ -153,8 +153,30 @@ async function resolveLogoBuffer(logoStr?: string | null): Promise<Buffer | null
   return null
 }
 
+const CURRENCY_WORD_UNITS: Record<
+  string,
+  { singular: string; plural: string; subSingular: string; subPlural: string }
+> = {
+  INR: { singular: 'Rupee', plural: 'Rupees', subSingular: 'Paisa', subPlural: 'Paise' },
+  USD: { singular: 'US Dollar', plural: 'US Dollars', subSingular: 'Cent', subPlural: 'Cents' },
+  EUR: { singular: 'Euro', plural: 'Euros', subSingular: 'Cent', subPlural: 'Cents' },
+  GBP: { singular: 'British Pound', plural: 'British Pounds', subSingular: 'Penny', subPlural: 'Pence' },
+  AED: { singular: 'UAE Dirham', plural: 'UAE Dirhams', subSingular: 'Fil', subPlural: 'Fils' },
+  CAD: { singular: 'Canadian Dollar', plural: 'Canadian Dollars', subSingular: 'Cent', subPlural: 'Cents' },
+  AUD: { singular: 'Australian Dollar', plural: 'Australian Dollars', subSingular: 'Cent', subPlural: 'Cents' },
+  SGD: { singular: 'Singapore Dollar', plural: 'Singapore Dollars', subSingular: 'Cent', subPlural: 'Cents' },
+}
+
 export function numberToWords(num: number, currency: string = 'INR'): string {
-  if (isNaN(num) || num <= 0) return 'Zero Only'
+  const code = (currency || 'INR').toUpperCase()
+  const unit = CURRENCY_WORD_UNITS[code] || {
+    singular: code,
+    plural: code,
+    subSingular: 'Cent',
+    subPlural: 'Cents',
+  }
+
+  if (isNaN(num) || num <= 0) return `Zero ${unit.plural} Only`
 
   const ones = [
     '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten',
@@ -179,11 +201,15 @@ export function numberToWords(num: number, currency: string = 'INR'): string {
   }
 
   const rounded = Math.round(num * 100) / 100
-  const integerPart = Math.floor(rounded)
-  const decimalPart = Math.round((rounded - integerPart) * 100)
+  let integerPart = Math.floor(rounded)
+  let decimalPart = Math.round((rounded - integerPart) * 100)
+  if (decimalPart >= 100) {
+    integerPart += 1
+    decimalPart = 0
+  }
 
   let words = ''
-  if (currency.toUpperCase() === 'INR') {
+  if (code === 'INR') {
     const crore = Math.floor(integerPart / 10000000)
     const lakh = Math.floor((integerPart % 10000000) / 100000)
     const thousand = Math.floor((integerPart % 100000) / 1000)
@@ -205,15 +231,21 @@ export function numberToWords(num: number, currency: string = 'INR'): string {
     if (remainder > 0) words += convertUnderThousand(remainder) + ' '
   }
 
-  words = words.trim() || 'Zero'
+  words = words.trim()
+  const mainUnit = integerPart === 1 ? unit.singular : unit.plural
+  const subUnit = decimalPart === 1 ? unit.subSingular : unit.subPlural
 
-  const subUnit = currency.toUpperCase() === 'INR' ? 'Paise' : 'Cents'
-  if (decimalPart > 0) {
+  if (integerPart > 0 && decimalPart > 0) {
     const decWords = convertUnderThousand(decimalPart)
-    return `${words} and ${decWords} ${subUnit} Only`
+    return `${words} ${mainUnit} and ${decWords} ${subUnit} Only`
   }
 
-  return `${words} Only`
+  if (integerPart === 0 && decimalPart > 0) {
+    const decWords = convertUnderThousand(decimalPart)
+    return `${decWords} ${subUnit} Only`
+  }
+
+  return `${words || 'Zero'} ${mainUnit} Only`
 }
 
 function formatInvoiceDate(d: Date | string): string {
