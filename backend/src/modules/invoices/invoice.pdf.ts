@@ -372,6 +372,21 @@ function getPdfCurrency(currency?: string): { code: string; label: string; local
   }
 }
 
+function formatPdfAmount(
+  amount: number,
+  pdfCurr: { code: string; label: string; locale: string },
+  withInrSuffix = false
+): string {
+  const formatted = Number(amount || 0).toLocaleString(pdfCurr.locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })
+  if (pdfCurr.code === 'INR') {
+    return `RS. ${formatted}${withInrSuffix ? '/-' : ''}`
+  }
+  return pdfCurr.label === '$' ? `$${formatted}` : `${pdfCurr.label} ${formatted}`
+}
+
 export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Buffer> {
   const PDFDocument = await loadPdfDocumentClass()
   const logoBuffer = await resolveLogoBuffer(data.settings.companyLogo)
@@ -585,10 +600,15 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
         doc.text(item.quantity.toString(), qtyX, midY, { width: 32, align: 'center' })
         
         // Rate
-        doc.text(item.unitPrice.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 }), rateX, midY, {
-          width: rateWidth,
-          align: 'right',
-        })
+        doc.text(
+          item.unitPrice.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+          rateX,
+          midY,
+          {
+            width: rateWidth,
+            align: 'right',
+          }
+        )
         
         // Discount & Tax
         doc.font('Helvetica').fontSize(8).fillColor('#64748b')
@@ -600,10 +620,15 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
         }
 
         // Total
-        doc.font('Helvetica-Bold').fontSize(8.5).fillColor(darkText).text(item.lineTotal.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 }), 468, midY, {
-          width: 79,
-          align: 'right',
-        })
+        doc.font('Helvetica-Bold').fontSize(8.5).fillColor(darkText).text(
+          item.lineTotal.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+          468,
+          midY,
+          {
+            width: 79,
+            align: 'right',
+          }
+        )
 
         itemY += rowHeight
       })
@@ -671,7 +696,7 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
         tY += 13
       }
 
-      addTotalLine('Sub Total:', `RS. ${data.subtotal.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 })}/-`)
+      addTotalLine('Sub Total:', formatPdfAmount(data.subtotal, pdfCurr, true))
       if (data.totalDiscount > 0 && data.subtotal > 0) {
         const discPct = ((data.totalDiscount / data.subtotal) * 100).toFixed(2)
         addTotalLine('Discount:', `${discPct}%`)
@@ -691,17 +716,17 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
         if (data.taxType === 'INTER_STATE') {
           addTotalLine(
             singleRate ? `IGST (${fmtRate(singleRate)}):` : 'IGST:',
-            `RS. ${data.taxAmount.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 })}`
+            formatPdfAmount(data.taxAmount, pdfCurr)
           )
         } else {
           const halfTax = data.taxAmount / 2
           addTotalLine(
             singleRate ? `SGST (${fmtRate(singleRate / 2)}):` : 'SGST:',
-            `RS. ${halfTax.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 })}`
+            formatPdfAmount(halfTax, pdfCurr)
           )
           addTotalLine(
             singleRate ? `CGST (${fmtRate(singleRate / 2)}):` : 'CGST:',
-            `RS. ${halfTax.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 })}`
+            formatPdfAmount(halfTax, pdfCurr)
           )
         }
       }
@@ -709,7 +734,7 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
       // Total Amount line
       doc.moveTo(totLabelX - 5, tY + 2).lineTo(555, tY + 2).strokeColor('#cbd5e1').lineWidth(0.75).stroke()
       tY += 6
-      addTotalLine('Total Amount:', `RS. ${data.grandTotal.toLocaleString(pdfCurr.locale, { minimumFractionDigits: 2 })}/-`, true)
+      addTotalLine('Total Amount:', formatPdfAmount(data.grandTotal, pdfCurr, true), true)
       tY += 3
 
       // Total Amount In Words (Increased by 20% of previous size)

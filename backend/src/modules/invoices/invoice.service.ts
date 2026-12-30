@@ -58,6 +58,24 @@ function resolveDefaultCurrency(enabledCodes: string[]): string {
   return enabledCodes.includes('INR') ? 'INR' : enabledCodes[0] || 'INR'
 }
 
+function formatInvoiceCurrency(amount: number, currencyCode?: string | null): string {
+  const code = (currencyCode || 'INR').toUpperCase()
+  const match = SUPPORTED_INVOICE_CURRENCIES.find((c) => c.code === code)
+  const locale = match?.locale || 'en-IN'
+  const num = Number(amount || 0)
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency: code,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(num)
+  } catch {
+    const symbol = match?.symbol || code
+    return `${symbol} ${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  }
+}
+
 export async function getSupportedCurrencies(options?: { includeDisabled?: boolean }) {
   const settings = await getInvoiceSettings()
   const enabledCodes = resolveEnabledCurrencyCodes(settings.enabledCurrencies)
@@ -1136,7 +1154,7 @@ export async function recordInvoicePayment(invoiceId: number, input: RecordPayme
   const currentAmountDue = Number(invoice.amountDue)
   if (input.amount > currentAmountDue) {
     throw new InvoiceServiceError(
-      `Payment amount (₹${input.amount}) exceeds the remaining balance due (₹${currentAmountDue})`,
+      `Payment amount (${formatInvoiceCurrency(input.amount, invoice.currency)}) exceeds the remaining balance due (${formatInvoiceCurrency(currentAmountDue, invoice.currency)})`,
       400
     )
   }
@@ -1941,13 +1959,13 @@ export async function sendInvoiceEmail(invoiceId: number, input?: SendInvoiceEma
           </tr>
           <tr>
             <td style="color: #64748b; padding: 6px 0;">Total Amount:</td>
-            <td style="color: #1d61e7; font-weight: bold; font-size: 16px; text-align: right; padding: 6px 0;">₹ ${Number(invoice.grandTotal).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+            <td style="color: #1d61e7; font-weight: bold; font-size: 16px; text-align: right; padding: 6px 0;">${formatInvoiceCurrency(Number(invoice.grandTotal), invoice.currency)}</td>
           </tr>
           ${
             Number(invoice.amountDue) > 0
               ? `<tr>
                   <td style="color: #dc2626; padding: 6px 0;"><strong>Balance Due:</strong></td>
-                  <td style="color: #dc2626; font-weight: bold; text-align: right; padding: 6px 0;">₹ ${Number(invoice.amountDue).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                  <td style="color: #dc2626; font-weight: bold; text-align: right; padding: 6px 0;">${formatInvoiceCurrency(Number(invoice.amountDue), invoice.currency)}</td>
                 </tr>`
               : `<tr>
                   <td style="color: #16a34a; padding: 6px 0;"><strong>Status:</strong></td>
@@ -2059,8 +2077,8 @@ Here is your Tax Invoice summary:
 📄 *Invoice Number:* ${invoice.invoiceNumber}
 📅 *Issue Date:* ${new Date(invoice.issueDate).toLocaleDateString('en-IN')}
 ⏳ *Due Date:* ${new Date(invoice.dueDate).toLocaleDateString('en-IN')}
-💰 *Total Amount:* ₹${Number(invoice.grandTotal).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-${Number(invoice.amountDue) > 0 ? `❗ *Balance Due:* ₹${Number(invoice.amountDue).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` : '✅ *Status:* PAID'}
+💰 *Total Amount:* ${formatInvoiceCurrency(Number(invoice.grandTotal), invoice.currency)}
+${Number(invoice.amountDue) > 0 ? `❗ *Balance Due:* ${formatInvoiceCurrency(Number(invoice.amountDue), invoice.currency)}` : '✅ *Status:* PAID'}
 
 🏦 *Bank Details:*
 A/C: ${settings.bankAccountNo || 'XXXXXXXX'}
