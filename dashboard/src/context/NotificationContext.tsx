@@ -19,6 +19,11 @@ import {
   getNotificationMetadata,
 } from "../lib/notifications";
 import { fetchUnreadMessagesCount } from "../lib/messages";
+import {
+  connectRealtimeSocket,
+  disconnectRealtimeSocket,
+  isRealtimeConnected,
+} from "../lib/socket";
 import { useSession } from "../lib/useSession";
 
 type ToastNotification = {
@@ -223,7 +228,33 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     void refreshUnreadMessagesCount();
   }, [isAuthenticated, filter, refreshNotifications, refreshUnreadMessagesCount]);
 
-  // Polling for updates (every 20s) and on window focus
+  // Connect Socket.IO for real-time unread message updates, with polling fallback if disconnected
+  useEffect(() => {
+    const token = session?.token;
+    if (!token) {
+      disconnectRealtimeSocket();
+      return;
+    }
+
+    const socket = connectRealtimeSocket(token);
+    const syncMessagesUnread = () => {
+      void refreshUnreadMessagesCount();
+    };
+
+    socket.on("connect", syncMessagesUnread);
+    socket.on("message:new", syncMessagesUnread);
+    socket.on("message:deleted", syncMessagesUnread);
+    socket.on("conversation:read", syncMessagesUnread);
+
+    return () => {
+      socket.off("connect", syncMessagesUnread);
+      socket.off("message:new", syncMessagesUnread);
+      socket.off("message:deleted", syncMessagesUnread);
+      socket.off("conversation:read", syncMessagesUnread);
+    };
+  }, [session?.token, refreshUnreadMessagesCount]);
+
+  // Polling for CRM notifications (every 20s) + message unread fallback when Socket.IO is disconnected
   useEffect(() => {
     if (!isAuthenticated) return;
 
@@ -239,7 +270,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           });
         })
         .catch(() => {});
-      void refreshUnreadMessagesCount();
+      if (!isRealtimeConnected()) {
+        void refreshUnreadMessagesCount();
+      }
     }, 20000);
 
     function onWindowFocus() {

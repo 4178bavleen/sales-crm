@@ -36,15 +36,15 @@ flowchart LR
 - **Route Protection**: `ProtectedRoute.tsx` checks `hasPermission(permission, adminOnly)` against `session.user.permissions` (with `ADMIN` role bypassing non-`adminOnly` permission checks on UI).
 - **State & Networking**:
   - Session state lives in `lib/auth.ts` (`localStorage` key `salesflow.session`, subscribed via `useSyncExternalStore` in `lib/useSession.ts`).
-  - HTTP calls go through `request<T>()` in `lib/api.ts` using path builders in `lib/endpoints.ts` and `VITE_API_URL`.
+  - HTTP calls go through `request<T>()` in `lib/api.ts` using path builders in `lib/endpoints.ts` and `VITE_API_URL`; real-time messaging uses `socket.io-client` in `lib/socket.ts` (falling back to polling only when disconnected).
   - In-app notifications are managed via `context/NotificationContext.tsx`.
   - Page UIs reside under `dashboard/src/pages/<module>/`, shared UI/layout under `components/`, and domain helpers/types under `lib/` and `types/`.
 
 ## 3. Backend Architecture (`backend/src/`)
 
 - **Bootstrap**:
-  - `server.ts`: Connects Prisma, starts `initReminderScheduler()`, listens on `env.PORT`.
-  - `api/index.js`: Vercel serverless handler importing `dist/app.js` (note: does not start `reminder-scheduler.service.ts`).
+  - `server.ts`: Connects Prisma, starts `initReminderScheduler()`, wraps Express in `http.createServer(app)`, initializes Socket.IO (`realtime/socket.ts`), and listens on `env.PORT`.
+  - `api/index.js`: Vercel serverless handler importing `dist/app.js` (note: does not start `reminder-scheduler.service.ts` or Socket.IO).
 - **Middleware Pipeline (`app.ts`)**:
   1. `requestContextMiddleware` (`AsyncLocalStorage` per-request context for `actorId` and IP)
   2. `helmet()`, dynamic `cors(...)` allowing `env.FRONTEND_URL` and `localhost`/`127.0.0.1`

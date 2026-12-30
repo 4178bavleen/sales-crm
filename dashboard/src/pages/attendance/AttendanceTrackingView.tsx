@@ -28,6 +28,23 @@ import type {
   AttendanceWorkMode,
 } from "../../types/attendance";
 
+function formatDisplayIp(ip?: string | null): string | null {
+  if (!ip) return null;
+  const trimmed = ip.trim();
+  if (!trimmed) return null;
+  if (trimmed === "::1" || trimmed === "127.0.0.1") return "127.0.0.1 (Local)";
+  return trimmed.startsWith("::ffff:") ? trimmed.slice(7) : trimmed;
+}
+
+function parseCoords(latVal?: string | number | null, lngVal?: string | number | null) {
+  const lat = latVal != null ? Number(latVal) : null;
+  const lng = lngVal != null ? Number(lngVal) : null;
+  if (lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng)) {
+    return { lat, lng };
+  }
+  return null;
+}
+
 export default function AttendanceTrackingView() {
   const [date, setDate] = useState(todayInputValue());
   const [search, setSearch] = useState("");
@@ -233,10 +250,10 @@ export default function AttendanceTrackingView() {
                         )
                       : 0);
 
-                  const lat = rec?.checkInLat != null ? Number(rec.checkInLat) : null;
-                  const lng = rec?.checkInLng != null ? Number(rec.checkInLng) : null;
-                  const hasGps =
-                    lat !== null && lng !== null && Number.isFinite(lat) && Number.isFinite(lng);
+                  const inCoords = parseCoords(rec?.checkInLat, rec?.checkInLng);
+                  const outCoords = parseCoords(rec?.checkOutLat, rec?.checkOutLng);
+                  const inIp = formatDisplayIp(rec?.checkInIp);
+                  const outIp = formatDisplayIp(rec?.checkOutIp);
 
                   return (
                     <Fragment key={item.user.id}>
@@ -300,24 +317,51 @@ export default function AttendanceTrackingView() {
                         </td>
 
                         <td className="px-4 py-3 text-right text-xs">
-                          <div className="inline-flex items-center justify-end gap-2.5">
-                            {hasGps ? (
+                          <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                            {inCoords && (
                               <a
-                                href={`https://www.google.com/maps?q=${lat},${lng}`}
+                                href={`https://www.google.com/maps?q=${inCoords.lat},${inCoords.lng}`}
                                 target="_blank"
                                 rel="noreferrer"
+                                title={rec?.checkInAddress || "View check-in location on map"}
                                 className="inline-flex items-center gap-1 font-medium text-[#1d61e7] hover:underline"
                               >
                                 <MapPin className="h-3 w-3" />
-                                <span>Map</span>
+                                <span>{outCoords ? "In Map" : "Map"}</span>
                                 <ExternalLink className="h-2.5 w-2.5" />
                               </a>
-                            ) : rec?.checkInIp ? (
-                              <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-400">
-                                <Globe className="h-3 w-3" />
-                                {rec.checkInIp}
+                            )}
+
+                            {outCoords && (
+                              <a
+                                href={`https://www.google.com/maps?q=${outCoords.lat},${outCoords.lng}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                title={rec?.checkOutAddress || "View check-out location on map"}
+                                className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:underline"
+                              >
+                                <MapPin className="h-3 w-3" />
+                                <span>Out Map</span>
+                                <ExternalLink className="h-2.5 w-2.5" />
+                              </a>
+                            )}
+
+                            {inIp && (
+                              <span
+                                title={outIp && outIp !== inIp ? `In: ${inIp} • Out: ${outIp}` : `IP: ${inIp}`}
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] text-slate-600"
+                              >
+                                <Globe className="h-3 w-3 text-slate-400" />
+                                {outIp && outIp !== inIp ? `${inIp} → ${outIp}` : inIp}
                               </span>
-                            ) : null}
+                            )}
+
+                            {!inIp && outIp && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] text-slate-600">
+                                <Globe className="h-3 w-3 text-slate-400" />
+                                Out: {outIp}
+                              </span>
+                            )}
 
                             {logs.length > 0 && (
                               <button
@@ -348,31 +392,53 @@ export default function AttendanceTrackingView() {
                         <tr className="bg-slate-50/50">
                           <td colSpan={5} className="px-5 py-2.5">
                             <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                              {logs.map((log) => (
-                                <span
-                                  key={log.id}
-                                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-700"
-                                >
+                              {logs.map((log) => {
+                                const logIp = formatDisplayIp(log.ipAddress);
+                                const logCoords = parseCoords(log.latitude, log.longitude);
+                                return (
                                   <span
-                                    className={`h-1.5 w-1.5 rounded-full ${
-                                      log.eventType === "CHECK_IN" || log.eventType === "BREAK_END"
-                                        ? "bg-emerald-500"
-                                        : "bg-slate-600"
-                                    }`}
-                                  />
-                                  <span className="font-semibold">
-                                    {log.eventType === "CHECK_IN" || log.eventType === "BREAK_END"
-                                      ? "In"
-                                      : "Out"}
+                                    key={log.id}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-700"
+                                  >
+                                    <span
+                                      className={`h-1.5 w-1.5 rounded-full ${
+                                        log.eventType === "CHECK_IN" || log.eventType === "BREAK_END"
+                                          ? "bg-emerald-500"
+                                          : "bg-slate-600"
+                                      }`}
+                                    />
+                                    <span className="font-semibold">
+                                      {log.eventType === "CHECK_IN" || log.eventType === "BREAK_END"
+                                        ? "In"
+                                        : "Out"}
+                                    </span>
+                                    <span className="font-mono text-slate-500">
+                                      {formatLogTimestamp(log.eventAt)}
+                                    </span>
+                                    {logIp && (
+                                      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-500">
+                                        <Globe className="h-2.5 w-2.5 text-slate-400" />
+                                        {logIp}
+                                      </span>
+                                    )}
+                                    {logCoords && (
+                                      <a
+                                        href={`https://www.google.com/maps?q=${logCoords.lat},${logCoords.lng}`}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        title={log.address || "View punch location on map"}
+                                        className="inline-flex items-center gap-0.5 font-medium text-[#1d61e7] hover:underline"
+                                      >
+                                        <MapPin className="h-2.5 w-2.5" />
+                                        <span>Map</span>
+                                      </a>
+                                    )}
+                                    {log.notes && (
+                                      <span className="text-slate-400">({log.notes})</span>
+                                    )}
                                   </span>
-                                  <span className="font-mono text-slate-500">
-                                    {formatLogTimestamp(log.eventAt)}
-                                  </span>
-                                  {log.notes && (
-                                    <span className="text-slate-400">({log.notes})</span>
-                                  )}
-                                </span>
-                              ))}
+                                );
+                              })}
                             </div>
                           </td>
                         </tr>

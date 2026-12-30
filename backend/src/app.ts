@@ -5,6 +5,7 @@ import helmet from 'helmet'
 import cookieParser from 'cookie-parser'
 import path from 'node:path'
 import { env } from './config/env.js'
+import { isAllowedCorsOrigin } from './config/cors.js'
 import { prisma } from './config/database.js'
 import { requestLogger } from './common/middleware/logger.middleware.js'
 import { requestContextMiddleware } from './common/context/request-context.js'
@@ -61,18 +62,7 @@ app.use(
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow requests with no origin (mobile apps, curl, etc.)
-      if (!origin) return callback(null, true)
-
-      // Allow configured FRONTEND_URL (normalize trailing slash)
-      const normalizedFrontendUrl = env.FRONTEND_URL.replace(/\/+$/, '')
-      if (origin.replace(/\/+$/, '') === normalizedFrontendUrl) return callback(null, true)
-
-      // Allow any localhost/127.0.0.1 port in development (e.g. 5173, 5174, 3000)
-      if (/^http:\/\/localhost(:\d+)?$/.test(origin) || /^http:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)) {
-        return callback(null, true)
-      }
-
+      if (isAllowedCorsOrigin(origin)) return callback(null, true)
       callback(new Error('Not allowed by CORS'))
     },
     credentials: true,

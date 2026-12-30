@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   MessageSquare,
   Send,
@@ -20,14 +20,49 @@ import {
   fetchConversationMessages,
   fetchConversations,
   fetchMessagingOptions,
+  markConversationRead,
   sendConversationMessage,
   startDirectConversation,
 } from "../../lib/messages";
+import {
+  connectRealtimeSocket,
+  getRealtimeSocket,
+  isRealtimeConnected,
+  subscribeSocketStatus,
+} from "../../lib/socket";
 import type {
   ConversationSummary,
   MessageItem,
+  MessageUser,
   MessagingOptionsResponse,
 } from "../../types/message";
+
+function getEmployeeMatchRank(user: MessageUser | null | undefined, query: string): number {
+  const q = query.trim().toLowerCase();
+  if (!q || !user) return 99;
+  const name = user.name.toLowerCase();
+  if (name === q) return 0;
+  if (name.startsWith(q)) return 1;
+  if (name.split(/\s+/).some((part) => part.startsWith(q))) return 2;
+  if (name.includes(q)) return 3;
+  const code = (user.employeeCode || "").toLowerCase();
+  const email = user.email.toLowerCase();
+  if (code === q || code.startsWith(q) || email.startsWith(q)) return 4;
+  if (code.includes(q) || email.includes(q)) return 5;
+  if (
+    (user.designation || "").toLowerCase().includes(q) ||
+    (user.department || "").toLowerCase().includes(q) ||
+    (user.role || "").toLowerCase().includes(q)
+  ) {
+    return 6;
+  }
+  return 99;
+}
+
+function matchesEmployeeQuery(user: MessageUser, query: string): boolean {
+  if (!query.trim()) return true;
+  return getEmployeeMatchRank(user, query) < 99;
+}
 
 function formatMsgTime(iso: string): string {
   if (!iso) return "";
@@ -55,8 +90,10 @@ export default function Messages() {
   const [totalUnread, setTotalUnread] = useState(0);
   const [listLoading, setListLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [settledSearch, setSettledSearch] = useState("");
 
   const [selectedConvId, setSelectedConvId] = useState<number | null>(null);
+  const [selectedPeer, setSelectedPeer] = useState<MessageUser | null>(null);
   const [activeConversation, setActiveConversation] =
     useState<Omit<ConversationSummary, "lastMessage" | "unreadCount"> | null>(null);
   const [messages, setMessages] = useState<MessageItem[]>([]);
@@ -65,8 +102,14 @@ export default function Messages() {
   const [composerText, setComposerText] = useState("");
   const [sending, setSending] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [typingByConvId, setTypingByConvId] = useState<Record<number, boolean>>({});
+  const socketConnected = useSyncExternalStore(
+    subscribeSocketStatus,
+    isRealtimeConnected,
+    () => false
+  );
 
-  // New Direct Chat modal
+  // Employee directory & New Direct Chat modal
   const [options, setOptions] = useState<MessagingOptionsResponse | null>(null);
   const [showDirectModal, setShowDirectModal] = useState(false);
   const [directSearch, setDirectSearch] = useState("");
@@ -75,6 +118,18 @@ export default function Messages() {
   const [creatingDirect, setCreatingDirect] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const selectedConvIdRef = useRef<number | null>(null);
+  const selectedPeerRef = useRef<MessageUser | null>(null);
+  const currentUserIdRef = useRef<number | undefined>(undefined);
+  const listRequestSeqRef = useRef(0);
+  const typingStopTimerRef = useRef<number | null>(null);
+  const peerTypingTimeoutRef = useRef<Record<number, number>>({});
+
+  useEffect(() => {
+    selectedConvIdRef.current = selectedConvId;
+    selectedPeerRef.current = selectedPeer;
+    currentUserIdRef.current = currentUser?.id;
+  }, [selectedConvId, selectedPeer, currentUser?.id]);
 
   const scrollToBottom = useCallback(() => {
     window.setTimeout(() => {
@@ -83,19 +138,38 @@ export default function Messages() {
   }, []);
 
   const loadConversations = useCallback(
-    async (silent = false) => {
+    async (silent = false, queryOverride?: string) => {
+      const reqSeq = ++listRequestSeqRef.current;
+      const activeQuery = (queryOverride ?? search).trim();
       if (!silent) setListLoading(true);
       try {
-        const res = await fetchConversations({
-          search: search.trim() || undefined,
-        });
-        setConversations(res.conversations || []);
+        const [res, dirRes] = await Promise.all([
+          fetchConversations({
+            search: activeQuery || undefined,
+          }),
+          fetchMessagingOptions().catch(() => null),
+        ]);
+        if (reqSeq !== listRequestSeqRef.current) return;
+        const nextConvs = res.conversations || [];
+        setConversations(nextConvs);
         setTotalUnread(res.totalUnread || 0);
+        setSettledSearch(activeQuery);
+        if (dirRes) setOptions(dirRes);
+
+        // If viewing an unstarted peer who just sent/received a message, attach the new thread
+        if (!selectedConvIdRef.current && selectedPeerRef.current) {
+          const match = nextConvs.find((c) => c.peer?.id === selectedPeerRef.current?.id);
+          if (match) {
+            setSelectedConvId(match.id);
+          }
+        }
+
         void refreshUnreadMessagesCount();
       } catch (err: any) {
+        if (reqSeq !== listRequestSeqRef.current) return;
         if (!silent) setErrorMsg(err?.message || "Failed to load conversations");
       } finally {
-        if (!silent) setListLoading(false);
+        if (!silent && reqSeq === listRequestSeqRef.current) setListLoading(false);
       }
     },
     [search, refreshUnreadMessagesCount]
@@ -123,8 +197,16 @@ export default function Messages() {
   );
 
   useEffect(() => {
-    void loadConversations(false);
-  }, [loadConversations]);
+    const trimmed = search.trim();
+    if (!trimmed) {
+      void loadConversations(false, "");
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void loadConversations(true, trimmed);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [search, loadConversations]);
 
   useEffect(() => {
     if (!selectedConvId) {
@@ -135,16 +217,133 @@ export default function Messages() {
     void loadThread(selectedConvId, false);
   }, [selectedConvId, loadThread]);
 
-  // Poll active conversations & thread every 8 seconds
+  // Real-time Socket.IO subscription (instant delivery, deletions, read sync, typing)
   useEffect(() => {
+    const token = session?.token;
+    if (!token) return;
+
+    const socket = connectRealtimeSocket(token);
+
+    const handleConnect = () => {
+      void loadConversations(true);
+      if (selectedConvIdRef.current) {
+        void loadThread(selectedConvIdRef.current, true);
+      }
+    };
+
+    const handleNewMessage = (payload: {
+      conversationId: number;
+      message: MessageItem;
+    }) => {
+      const { conversationId, message } = payload;
+      setTypingByConvId((prev) =>
+        prev[conversationId] ? { ...prev, [conversationId]: false } : prev
+      );
+
+      const isCurrentThread = selectedConvIdRef.current === conversationId;
+      const isPendingPeer =
+        !selectedConvIdRef.current &&
+        selectedPeerRef.current?.id === message.senderId;
+
+      if (isCurrentThread || isPendingPeer) {
+        if (isPendingPeer) {
+          setSelectedConvId(conversationId);
+        }
+        setMessages((prev) =>
+          prev.some((m) => m.id === message.id) ? prev : [...prev, message]
+        );
+        scrollToBottom();
+        if (
+          isCurrentThread &&
+          message.senderId !== currentUserIdRef.current
+        ) {
+          void markConversationRead(conversationId).catch(() => {});
+        }
+      }
+
+      void loadConversations(true);
+    };
+
+    const handleDeletedMessage = (payload: {
+      conversationId: number;
+      messageId: number;
+    }) => {
+      if (selectedConvIdRef.current === payload.conversationId) {
+        setMessages((prev) => prev.filter((m) => m.id !== payload.messageId));
+      }
+      void loadConversations(true);
+    };
+
+    const handleConversationRead = (payload: { conversationId: number }) => {
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === payload.conversationId ? { ...c, unreadCount: 0 } : c
+        )
+      );
+      void refreshUnreadMessagesCount();
+    };
+
+    const handleTypingUpdate = (payload: {
+      conversationId: number;
+      userId: number;
+      isTyping: boolean;
+    }) => {
+      if (payload.userId === currentUserIdRef.current) return;
+      const existingTimer = peerTypingTimeoutRef.current[payload.conversationId];
+      if (existingTimer) {
+        window.clearTimeout(existingTimer);
+        delete peerTypingTimeoutRef.current[payload.conversationId];
+      }
+
+      setTypingByConvId((prev) => ({
+        ...prev,
+        [payload.conversationId]: payload.isTyping,
+      }));
+
+      if (payload.isTyping) {
+        peerTypingTimeoutRef.current[payload.conversationId] = window.setTimeout(
+          () => {
+            setTypingByConvId((prev) => ({
+              ...prev,
+              [payload.conversationId]: false,
+            }));
+            delete peerTypingTimeoutRef.current[payload.conversationId];
+          },
+          4000
+        );
+      }
+    };
+
+    socket.on("connect", handleConnect);
+    socket.on("message:new", handleNewMessage);
+    socket.on("message:deleted", handleDeletedMessage);
+    socket.on("conversation:read", handleConversationRead);
+    socket.on("typing:update", handleTypingUpdate);
+
+    return () => {
+      socket.off("connect", handleConnect);
+      socket.off("message:new", handleNewMessage);
+      socket.off("message:deleted", handleDeletedMessage);
+      socket.off("conversation:read", handleConversationRead);
+      socket.off("typing:update", handleTypingUpdate);
+      Object.values(peerTypingTimeoutRef.current).forEach((t) =>
+        window.clearTimeout(t)
+      );
+      peerTypingTimeoutRef.current = {};
+    };
+  }, [session?.token, loadConversations, loadThread, refreshUnreadMessagesCount, scrollToBottom]);
+
+  // Fallback polling only when Socket.IO is disconnected (e.g. serverless deployment)
+  useEffect(() => {
+    if (socketConnected) return;
     const id = window.setInterval(() => {
       void loadConversations(true);
       if (selectedConvId) {
         void loadThread(selectedConvId, true);
       }
-    }, 8000);
+    }, 15000);
     return () => window.clearInterval(id);
-  }, [loadConversations, loadThread, selectedConvId]);
+  }, [socketConnected, loadConversations, loadThread, selectedConvId]);
 
   const openDirectModal = async () => {
     setErrorMsg(null);
@@ -153,10 +352,8 @@ export default function Messages() {
     setDirectFirstMessage("");
     setShowDirectModal(true);
     try {
-      if (!options) {
-        const res = await fetchMessagingOptions();
-        setOptions(res);
-      }
+      const res = await fetchMessagingOptions();
+      setOptions(res);
     } catch (err: any) {
       setErrorMsg(err?.message || "Failed to load employees");
     }
@@ -174,6 +371,7 @@ export default function Messages() {
       });
       setShowDirectModal(false);
       setSelectedConvId(res.conversation.id);
+      setSelectedPeer(res.conversation.peer);
       setActiveConversation(res.conversation);
       setMessages(res.messages || []);
       await loadConversations(true);
@@ -185,18 +383,69 @@ export default function Messages() {
     }
   };
 
+  const emitTyping = useCallback((convId: number | null, isTyping: boolean) => {
+    if (!convId) return;
+    const socket = getRealtimeSocket();
+    if (!socket?.connected) return;
+    socket.emit(isTyping ? "typing:start" : "typing:stop", {
+      conversationId: convId,
+    });
+  }, []);
+
+  const handleComposerChange = (value: string) => {
+    setComposerText(value);
+    if (!selectedConvId) return;
+
+    if (typingStopTimerRef.current) {
+      window.clearTimeout(typingStopTimerRef.current);
+      typingStopTimerRef.current = null;
+    }
+
+    if (!value.trim()) {
+      emitTyping(selectedConvId, false);
+      return;
+    }
+
+    emitTyping(selectedConvId, true);
+    typingStopTimerRef.current = window.setTimeout(() => {
+      emitTyping(selectedConvId, false);
+      typingStopTimerRef.current = null;
+    }, 1600);
+  };
+
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const trimmed = composerText.trim();
-    if (!trimmed || !selectedConvId || sending) return;
+    if (!trimmed || (!selectedConvId && !selectedPeer) || sending) return;
+    if (typingStopTimerRef.current) {
+      window.clearTimeout(typingStopTimerRef.current);
+      typingStopTimerRef.current = null;
+    }
+    emitTyping(selectedConvId, false);
     setSending(true);
     setErrorMsg(null);
     try {
-      const msg = await sendConversationMessage(selectedConvId, trimmed);
-      setComposerText("");
-      setMessages((prev) => [...prev, msg]);
-      scrollToBottom();
-      void loadConversations(true);
+      if (selectedConvId) {
+        const msg = await sendConversationMessage(selectedConvId, trimmed);
+        setComposerText("");
+        setMessages((prev) =>
+          prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]
+        );
+        scrollToBottom();
+        void loadConversations(true);
+      } else if (selectedPeer) {
+        const res = await startDirectConversation({
+          recipientId: selectedPeer.id,
+          body: trimmed,
+        });
+        setComposerText("");
+        setSelectedConvId(res.conversation.id);
+        setSelectedPeer(res.conversation.peer);
+        setActiveConversation(res.conversation);
+        setMessages(res.messages || []);
+        scrollToBottom();
+        void loadConversations(true);
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || "Failed to send message");
     } finally {
@@ -216,18 +465,203 @@ export default function Messages() {
   };
 
   const filteredDirectUsers = useMemo(() => {
-    const q = directSearch.trim().toLowerCase();
     const list = options?.users || [];
+    const q = directSearch.trim();
     if (!q) return list;
-    return list.filter(
-      (u) =>
-        u.name.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        (u.department || "").toLowerCase().includes(q) ||
-        (u.designation || "").toLowerCase().includes(q) ||
-        (u.employeeCode || "").toLowerCase().includes(q)
-    );
+    return list
+      .filter((u) => matchesEmployeeQuery(u, q))
+      .sort((a, b) => {
+        const diff = getEmployeeMatchRank(a, q) - getEmployeeMatchRank(b, q);
+        return diff !== 0 ? diff : a.name.localeCompare(b.name);
+      });
   }, [options, directSearch]);
+
+  const unstartedEmployees = useMemo(() => {
+    const list = options?.users || [];
+    const existingPeerIds = new Set(
+      conversations.map((c) => c.peer?.id).filter((id): id is number => Boolean(id))
+    );
+    return list.filter(
+      (u) => !existingPeerIds.has(u.id) && matchesEmployeeQuery(u, search)
+    );
+  }, [options, conversations, search]);
+
+  const trimmedSearch = search.trim();
+  const isSearching = trimmedSearch.length > 0;
+
+  const rankedSearchResults = useMemo(() => {
+    if (!trimmedSearch) return [];
+
+    type SearchEntry =
+      | { kind: "conv"; conv: ConversationSummary; rank: number; name: string; sortTime: number }
+      | { kind: "emp"; user: MessageUser; rank: number; name: string; sortTime: number };
+
+    const entries: SearchEntry[] = [];
+    const includeMessageOnlyMatches = settledSearch === trimmedSearch;
+
+    for (const conv of conversations) {
+      const rank = getEmployeeMatchRank(conv.peer, trimmedSearch);
+      if (rank < 99 || includeMessageOnlyMatches) {
+        entries.push({
+          kind: "conv",
+          conv,
+          rank,
+          name: (conv.peer?.name || conv.title).toLowerCase(),
+          sortTime: Date.parse(conv.lastMessageAt) || 0,
+        });
+      }
+    }
+
+    for (const user of unstartedEmployees) {
+      entries.push({
+        kind: "emp",
+        user,
+        rank: getEmployeeMatchRank(user, trimmedSearch),
+        name: user.name.toLowerCase(),
+        sortTime: 0,
+      });
+    }
+
+    entries.sort((a, b) => {
+      if (a.rank !== b.rank) return a.rank - b.rank;
+      if (a.rank === 99) return b.sortTime - a.sortTime;
+      return a.name.localeCompare(b.name);
+    });
+
+    return entries;
+  }, [trimmedSearch, settledSearch, conversations, unstartedEmployees]);
+
+  const hasSelectedThread = selectedConvId !== null || selectedPeer !== null;
+  const headerPeer = activeConversation?.peer ?? selectedPeer;
+  const headerTitle = activeConversation?.title || selectedPeer?.name || "Loading...";
+
+  const renderConversationRow = (conv: ConversationSummary) => {
+    const isSelected = conv.id === selectedConvId;
+
+    return (
+      <button
+        key={`conv-${conv.id}`}
+        type="button"
+        onClick={() => {
+          setSelectedConvId(conv.id);
+          setSelectedPeer(conv.peer);
+        }}
+        className={`w-full text-left p-3.5 flex items-start gap-3 transition cursor-pointer ${
+          isSelected
+            ? "bg-blue-50/80 border-l-3 border-l-[#1d61e7]"
+            : "hover:bg-slate-50/70"
+        }`}
+      >
+        <Avatar
+          name={conv.peer?.name || conv.title}
+          seed={conv.peer?.id ?? conv.id}
+          src={conv.peer?.avatarPath}
+          size={40}
+        />
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate text-xs font-bold text-slate-900">
+              {conv.title}
+            </span>
+            <span className="shrink-0 text-[10px] text-slate-400">
+              {formatMsgTime(conv.lastMessageAt)}
+            </span>
+          </div>
+
+          {conv.peer?.designation && (
+            <p className="truncate text-[10px] text-slate-400 mt-0.5">
+              {conv.peer.designation}
+            </p>
+          )}
+
+          <div className="mt-1 flex items-center justify-between gap-2">
+            {typingByConvId[conv.id] ? (
+              <p className="truncate text-[11px] font-semibold text-emerald-600">
+                typing...
+              </p>
+            ) : (
+              <p
+                className={`truncate text-[11px] ${
+                  conv.unreadCount > 0
+                    ? "font-semibold text-slate-900"
+                    : "text-slate-500"
+                }`}
+              >
+                {conv.lastMessage
+                  ? `${
+                      conv.lastMessage.senderId === currentUser?.id ? "You: " : ""
+                    }${conv.lastMessage.body}`
+                  : "No messages yet"}
+              </p>
+            )}
+
+            {conv.unreadCount > 0 && (
+              <span className="shrink-0 rounded-full bg-[#1d61e7] px-1.5 py-0.2 text-[10px] font-bold text-white">
+                {conv.unreadCount}
+              </span>
+            )}
+          </div>
+        </div>
+      </button>
+    );
+  };
+
+  const renderEmployeeRow = (u: MessageUser) => {
+    const isSelected = selectedConvId === null && selectedPeer?.id === u.id;
+    const metaText = [u.designation, u.department, u.role]
+      .filter(Boolean)
+      .join(" • ");
+
+    return (
+      <button
+        key={`emp-${u.id}`}
+        type="button"
+        onClick={() => {
+          setErrorMsg(null);
+          setSelectedConvId(null);
+          setSelectedPeer(u);
+          setActiveConversation(null);
+          setMessages([]);
+        }}
+        className={`w-full text-left p-3.5 flex items-start gap-3 transition cursor-pointer ${
+          isSelected
+            ? "bg-blue-50/80 border-l-3 border-l-[#1d61e7]"
+            : "hover:bg-slate-50/70"
+        }`}
+      >
+        <Avatar
+          name={u.name}
+          seed={u.id}
+          src={u.avatarPath}
+          size={40}
+        />
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate text-xs font-bold text-slate-900">
+              {u.name}
+            </span>
+            {u.employeeCode && (
+              <span className="shrink-0 text-[10px] font-medium text-slate-400">
+                {u.employeeCode}
+              </span>
+            )}
+          </div>
+
+          {metaText && (
+            <p className="truncate text-[10px] text-slate-400 mt-0.5">
+              {metaText}
+            </p>
+          )}
+
+          <p className="mt-1 truncate text-[11px] text-slate-400">
+            Click to start chatting
+          </p>
+        </div>
+      </button>
+    );
+  };
 
   return (
     <div className="flex flex-col h-[calc(100vh-8rem)] min-h-[540px] space-y-3">
@@ -242,6 +676,15 @@ export default function Messages() {
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
                 Messages
               </h1>
+              {socketConnected && (
+                <span
+                  title="Real-time Socket.IO connected"
+                  className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200"
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  Live
+                </span>
+              )}
               {totalUnread > 0 && (
                 <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-bold text-rose-700 border border-rose-200">
                   {totalUnread} unread
@@ -291,10 +734,10 @@ export default function Messages() {
 
       {/* Split Pane Chat Area */}
       <div className="flex-1 min-h-0 rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden flex">
-        {/* Left Sidebar: Conversations */}
+        {/* Left Sidebar: Conversations & All Employees */}
         <div
           className={`w-full md:w-80 lg:w-96 border-r border-slate-200 flex flex-col bg-white ${
-            selectedConvId ? "hidden md:flex" : "flex"
+            hasSelectedThread ? "hidden md:flex" : "flex"
           }`}
         >
           <div className="p-3 border-b border-slate-200 bg-white">
@@ -304,89 +747,79 @@ export default function Messages() {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search people or messages..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-8.5 pr-3 py-1.5 text-xs text-slate-800 focus:border-[#1d61e7] focus:bg-white focus:outline-none"
+                placeholder="Search employees or messages..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-8.5 pr-8 py-1.5 text-xs text-slate-800 focus:border-[#1d61e7] focus:bg-white focus:outline-none"
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-600 cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              )}
             </div>
           </div>
 
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-            {listLoading && conversations.length === 0 ? (
+            {listLoading && conversations.length === 0 && unstartedEmployees.length === 0 ? (
               <div className="py-16 text-center text-slate-400 text-xs">
                 <RotateCw className="w-5 h-5 animate-spin mx-auto mb-2 text-[#1d61e7]" />
-                Loading conversations...
+                Loading employees & conversations...
               </div>
-            ) : conversations.length === 0 ? (
+            ) : isSearching ? (
+              rankedSearchResults.length === 0 ? (
+                <div className="py-16 px-4 text-center">
+                  <MessageSquare className="w-8 h-8 mx-auto text-slate-300 mb-2" />
+                  <p className="text-xs font-semibold text-slate-700">
+                    No matching employees or messages
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Try a different name, department, or keyword.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="bg-slate-50/90 px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Search Results ({rankedSearchResults.length})
+                  </div>
+                  {rankedSearchResults.map((entry) =>
+                    entry.kind === "conv"
+                      ? renderConversationRow(entry.conv)
+                      : renderEmployeeRow(entry.user)
+                  )}
+                </>
+              )
+            ) : conversations.length === 0 && unstartedEmployees.length === 0 ? (
               <div className="py-16 px-4 text-center">
                 <MessageSquare className="w-8 h-8 mx-auto text-slate-300 mb-2" />
-                <p className="text-xs font-semibold text-slate-700">No conversations yet</p>
+                <p className="text-xs font-semibold text-slate-700">
+                  No employees available
+                </p>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Click New Chat to start messaging an employee.
+                  Active employees will appear here automatically.
                 </p>
               </div>
             ) : (
-              conversations.map((conv) => {
-                const isSelected = conv.id === selectedConvId;
+              <>
+                {conversations.length > 0 && unstartedEmployees.length > 0 && (
+                  <div className="bg-slate-50/90 px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Chats ({conversations.length})
+                  </div>
+                )}
 
-                return (
-                  <button
-                    key={conv.id}
-                    type="button"
-                    onClick={() => setSelectedConvId(conv.id)}
-                    className={`w-full text-left p-3.5 flex items-start gap-3 transition cursor-pointer ${
-                      isSelected
-                        ? "bg-blue-50/80 border-l-3 border-l-[#1d61e7]"
-                        : "hover:bg-white"
-                    }`}
-                  >
-                    <Avatar
-                      name={conv.peer?.name || conv.title}
-                      seed={conv.peer?.id ?? conv.id}
-                      src={conv.peer?.avatarPath}
-                      size={40}
-                    />
+                {conversations.map(renderConversationRow)}
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-bold text-slate-900">
-                          {conv.title}
-                        </span>
-                        <span className="shrink-0 text-[10px] text-slate-400">
-                          {formatMsgTime(conv.lastMessageAt)}
-                        </span>
-                      </div>
+                {unstartedEmployees.length > 0 && (
+                  <div className="bg-slate-50/90 px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    All Employees ({unstartedEmployees.length})
+                  </div>
+                )}
 
-                      {conv.peer?.designation && (
-                        <p className="truncate text-[10px] text-slate-400 mt-0.5">
-                          {conv.peer.designation}
-                        </p>
-                      )}
-
-                      <div className="mt-1 flex items-center justify-between gap-2">
-                        <p
-                          className={`truncate text-[11px] ${
-                            conv.unreadCount > 0
-                              ? "font-semibold text-slate-900"
-                              : "text-slate-500"
-                          }`}
-                        >
-                          {conv.lastMessage
-                            ? `${
-                                conv.lastMessage.senderId === currentUser?.id ? "You: " : ""
-                              }${conv.lastMessage.body}`
-                            : "No messages yet"}
-                        </p>
-
-                        {conv.unreadCount > 0 && (
-                          <span className="shrink-0 rounded-full bg-[#1d61e7] px-1.5 py-0.2 text-[10px] font-bold text-white">
-                            {conv.unreadCount}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })
+                {unstartedEmployees.map(renderEmployeeRow)}
+              </>
             )}
           </div>
         </div>
@@ -394,19 +827,19 @@ export default function Messages() {
         {/* Right Pane: Active Thread */}
         <div
           className={`flex-1 flex flex-col min-w-0 bg-[#eef3fb] ${
-            selectedConvId ? "flex" : "hidden md:flex"
+            hasSelectedThread ? "flex" : "hidden md:flex"
           }`}
         >
-          {!selectedConvId ? (
+          {!hasSelectedThread ? (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-[#eef3fb]">
               <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-[#1d61e7] border border-blue-100 mb-4">
                 <MessageSquare size={28} />
               </div>
               <h3 className="text-base font-bold text-slate-900">
-                Select a conversation
+                Select an employee to message
               </h3>
               <p className="mt-1 text-xs text-slate-500 max-w-sm">
-                Choose an existing chat from the left or click New Chat to message an employee directly.
+                Choose any teammate from the left list to view your conversation or start a direct chat.
               </p>
             </div>
           ) : (
@@ -415,7 +848,10 @@ export default function Messages() {
               <div className="px-4 py-3 border-b border-slate-200 flex items-center gap-3 bg-white shrink-0">
                 <button
                   type="button"
-                  onClick={() => setSelectedConvId(null)}
+                  onClick={() => {
+                    setSelectedConvId(null);
+                    setSelectedPeer(null);
+                  }}
                   className="md:hidden rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
                   aria-label="Back to conversations"
                 >
@@ -423,25 +859,31 @@ export default function Messages() {
                 </button>
 
                 <Avatar
-                  name={activeConversation?.peer?.name || activeConversation?.title || "User"}
-                  seed={activeConversation?.peer?.id ?? selectedConvId}
-                  src={activeConversation?.peer?.avatarPath}
+                  name={headerPeer?.name || headerTitle || "User"}
+                  seed={headerPeer?.id ?? selectedConvId ?? 0}
+                  src={headerPeer?.avatarPath}
                   size={38}
                 />
 
                 <div className="min-w-0">
                   <h2 className="truncate text-sm font-bold text-slate-900">
-                    {activeConversation?.title || "Loading..."}
+                    {headerTitle}
                   </h2>
-                  <p className="truncate text-[11px] text-slate-500">
-                    {[
-                      activeConversation?.peer?.designation,
-                      activeConversation?.peer?.department,
-                      activeConversation?.peer?.role,
-                    ]
-                      .filter(Boolean)
-                      .join(" • ") || activeConversation?.peer?.email}
-                  </p>
+                  {selectedConvId && typingByConvId[selectedConvId] ? (
+                    <p className="truncate text-[11px] font-semibold text-emerald-600">
+                      typing...
+                    </p>
+                  ) : (
+                    <p className="truncate text-[11px] text-slate-500">
+                      {[
+                        headerPeer?.designation,
+                        headerPeer?.department,
+                        headerPeer?.role,
+                      ]
+                        .filter(Boolean)
+                        .join(" • ") || headerPeer?.email}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -526,7 +968,8 @@ export default function Messages() {
                   <textarea
                     rows={1}
                     value={composerText}
-                    onChange={(e) => setComposerText(e.target.value)}
+                    onChange={(e) => handleComposerChange(e.target.value)}
+                    onBlur={() => emitTyping(selectedConvId, false)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
@@ -594,7 +1037,7 @@ export default function Messages() {
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-8 pr-3 py-1.5 text-xs focus:border-[#1d61e7] focus:bg-white focus:outline-none"
                   />
                 </div>
-                <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
+                <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
                   {filteredDirectUsers.map((u) => {
                     const selected = directRecipientId === u.id;
                     return (

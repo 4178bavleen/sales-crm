@@ -1,5 +1,6 @@
 import { prisma } from '../../config/database.js'
 import { AppError } from '../../common/errors/AppErrors.js'
+import { emitToUser, emitToUsers } from '../../realtime/socket.js'
 import { syncModulePermissions } from '../permission/permission.service.js'
 import type {
   CreateDirectInput,
@@ -159,7 +160,22 @@ export async function listConversations(
         participants: {
           some: {
             userId: { not: userId },
-            user: { name: { contains: q, mode: 'insensitive' } },
+            user: {
+              OR: [
+                { name: { contains: q, mode: 'insensitive' } },
+                { email: { contains: q, mode: 'insensitive' } },
+                { role: { name: { contains: q, mode: 'insensitive' } } },
+                {
+                  employeeProfile: {
+                    OR: [
+                      { employeeCode: { contains: q, mode: 'insensitive' } },
+                      { department: { name: { contains: q, mode: 'insensitive' } } },
+                      { designation: { name: { contains: q, mode: 'insensitive' } } },
+                    ],
+                  },
+                },
+              ],
+            },
           },
         },
       },
@@ -177,7 +193,6 @@ export async function listConversations(
   const conversations = await prisma.conversation.findMany({
     where,
     orderBy: { lastMessageAt: 'desc' },
-    take: 100,
     include: {
       participants: {
         include: { user: { select: participantUserSelect } },
@@ -303,6 +318,11 @@ export async function getConversationMessages(
     where: { conversationId_userId: { conversationId, userId } },
     data: { lastReadAt: now },
   })
+  emitToUser(userId, 'conversation:read', {
+    conversationId,
+    userId,
+    readAt: now.toISOString(),
+  })
 
   const conversation = await prisma.conversation.findUnique({
     where: { id: conversationId },
@@ -389,14 +409,31 @@ export async function sendMessageToConversation(
     return created
   })
 
-  return serializeMessage(message)
+  const serialized = serializeMessage(message)
+  const participants = await prisma.conversationParticipant.findMany({
+    where: { conversationId },
+    select: { userId: true },
+  })
+  emitToUsers(
+    participants.map((p) => p.userId),
+    'message:new',
+    { conversationId, message: serialized },
+  )
+
+  return serialized
 }
 
 export async function markConversationRead(userId: number, conversationId: number) {
   await assertParticipant(conversationId, userId)
+  const now = new Date()
   await prisma.conversationParticipant.update({
     where: { conversationId_userId: { conversationId, userId } },
-    data: { lastReadAt: new Date() },
+    data: { lastReadAt: now },
+  })
+  emitToUser(userId, 'conversation:read', {
+    conversationId,
+    userId,
+    readAt: now.toISOString(),
   })
   return { success: true }
 }
@@ -423,6 +460,16 @@ export async function deleteMessage(
     where: { id: messageId },
     data: { deletedAt: new Date() },
   })
+
+  const participants = await prisma.conversationParticipant.findMany({
+    where: { conversationId: msg.conversationId },
+    select: { userId: true },
+  })
+  emitToUsers(
+    participants.map((p) => p.userId),
+    'message:deleted',
+    { conversationId: msg.conversationId, messageId },
+  )
 
   return { success: true, id: messageId, conversationId: msg.conversationId }
 }

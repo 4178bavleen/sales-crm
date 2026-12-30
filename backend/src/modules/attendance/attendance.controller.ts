@@ -1,5 +1,6 @@
 import type { Response, NextFunction } from 'express'
 import { ZodError } from 'zod'
+import { extractClientIp } from '../../common/context/request-context.js'
 import type { AuthenticatedRequest } from '../auth/auth.middleware.js'
 import { getUserPermissions } from '../permission/permission.service.js'
 import * as attendanceService from './attendance.service.js'
@@ -18,15 +19,9 @@ import {
 } from './attendance.validation.js'
 
 function extractPunchMeta(req: AuthenticatedRequest): attendanceService.PunchRequestMeta {
-  const forwarded = req.headers['x-forwarded-for']
-  const rawIp = Array.isArray(forwarded)
-    ? forwarded[0]
-    : typeof forwarded === 'string'
-    ? forwarded.split(',')[0]
-    : req.ip
   const ua = req.headers['user-agent']
   return {
-    ipAddress: rawIp ? rawIp.trim() : null,
+    ipAddress: extractClientIp(req),
     deviceInfo: typeof ua === 'string' ? ua : null,
   }
 }

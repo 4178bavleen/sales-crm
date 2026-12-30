@@ -12,7 +12,7 @@ Internal Sales CRM & HRMS web application for managing the full sales lifecycle 
 
 ### Backend (`backend/package.json`)
 - **Runtime & Language**: Node.js `22.x`, TypeScript (`^7.0.2`), `"type": "commonjs"` (`moduleResolution: nodenext` / `.js` relative import specifiers in TS source).
-- **Web Framework**: Express `^5.3.0` (`helmet`, `cors`, `cookie-parser`).
+- **Web Framework & Realtime**: Express `^5.3.0` (`helmet`, `cors`, `cookie-parser`), Socket.IO (`socket.io` attached in `server.ts` via `backend/src/realtime/socket.ts`).
 - **ORM & Database**: PostgreSQL (hosted on Neon) via Prisma `^7.10.1` (`@prisma/client`, `@prisma/adapter-pg`, `pg`, `backend/prisma.config.ts`). Generated client outputs to `backend/src/generated/prisma`.
 - **Auth & Security**: `jsonwebtoken` (`7h` access token), `bcryptjs`.
 - **Validation**: `zod` (`^4.6.7`).
@@ -27,7 +27,7 @@ Internal Sales CRM & HRMS web application for managing the full sales lifecycle 
 ### Frontend (`dashboard/package.json`)
 - **Framework**: React `^19.3.1`, React Router `^7.18.4` (`BrowserRouter`), Vite `^8.3.4`, TypeScript `~7.0.2`.
 - **Styling & Icons**: Tailwind CSS `^4.3.3` (`@tailwindcss/vite`), `lucide-react`.
-- **Data & Forms**: `@tanstack/react-query`, `axios` (available, though primary wrapper is `fetch` in `dashboard/src/lib/api.ts`), `react-hook-form`, `@hookform/resolvers`, `zod`, `recharts`, `xlsx`.
+- **Data, Realtime & Forms**: `@tanstack/react-query`, `axios` (available, though primary wrapper is `fetch` in `dashboard/src/lib/api.ts`), `socket.io-client` (`dashboard/src/lib/socket.ts`), `react-hook-form`, `@hookform/resolvers`, `zod`, `recharts`, `xlsx`.
 - **Scripts**:
   - `npm run dev` (`vite`)
   - `npm run build` (`tsc -b && vite build`)
@@ -39,7 +39,8 @@ Internal Sales CRM & HRMS web application for managing the full sales lifecycle 
 | Path | Responsibility |
 |---|---|
 | `backend/src/app.ts` | Express app configuration, CORS, `/uploads` static serving, and `/api/v1/*` route mounting |
-| `backend/src/server.ts` | Local server startup, DB connection, and background reminder scheduler |
+| `backend/src/server.ts` | Local/persistent server startup, DB connection, Socket.IO attachment, and background reminder scheduler |
+| `backend/src/realtime/socket.ts` | Authenticated Socket.IO server (`user:<id>` rooms, `message:new`, `message:deleted`, `conversation:read`, `typing:*`) |
 | `backend/api/index.js` | Vercel serverless entry point wrapping compiled `dist/app.js` |
 | `backend/src/config/env.ts` | Zod-validated environment variables (`NODE_ENV`, `PORT`, `DATABASE_URL`, `FRONTEND_URL`, `JWT_SECRET`) |
 | `backend/src/config/database.ts` | Shared `PrismaClient` instance using `@prisma/adapter-pg` |
@@ -101,7 +102,7 @@ Frontend page folders under `dashboard/src/pages/`:
 
 - **No automated test suite**: `backend/package.json` `test` script is a stub; `dashboard/package.json` has no test runner. Verification relies on TypeScript compilation (`tsc`, `tsc -b`), Vite build (`vite build`), `oxlint`, Prisma CLI checks, and manual/scripted checks.
 - **No refresh tokens**: JWT access tokens expire after `7h`; users must log in again.
-- **Serverless vs long-running server**: `initReminderScheduler()` runs in `backend/src/server.ts`, which does **not** run inside Vercel serverless invocations (`backend/api/index.js` imports `app.js` directly). Similarly, local disk `/uploads` on Vercel uses `/tmp`, which is ephemeral.
+- **Serverless vs long-running server**: `initReminderScheduler()` and `initSocketServer()` run in `backend/src/server.ts`, which does **not** run inside Vercel serverless invocations (`backend/api/index.js` imports `app.js` directly). On serverless deployments, `emitToUser`/`emitToUsers` safely no-op and `Messages.tsx` / `NotificationContext.tsx` fall back to REST polling when Socket.IO is disconnected. Similarly, local disk `/uploads` on Vercel uses `/tmp`, which is ephemeral.
 - **Neon pooled connection & `prisma migrate dev`**: Running `prisma migrate dev` against a Neon `-pooler` connection can hang on shadow DB/advisory locks. Generating migration SQL via `prisma migrate diff` and applying with `prisma migrate deploy` works reliably.
 - **Signature storage on Offer Letters & Salary Slips**: `OfferLetter.signatureDataUrl` and `SalarySlip.signatureDataUrl` store uploaded signature images as base64 data URLs (`Text` column, capped at 2 MB on frontend, 15 MB Express JSON limit).
 - **Incomplete/placeholder areas**: `PayrollRecord` (`hr_payroll_records`) exists in `schema.prisma` as a legacy/unused table alongside the implemented `SalarySlip` (`salary_slips`) module. `Company` has a schema model and frontend types/columns, while no standalone `companies` module is mounted in `backend/src/app.ts`.
