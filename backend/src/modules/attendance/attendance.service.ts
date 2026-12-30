@@ -21,6 +21,35 @@ import {
 export type PunchRequestMeta = {
   ipAddress?: string | null
   deviceInfo?: string | null
+  geoAddress?: string | null
+}
+
+function resolvePunchGeoAndDevice(
+  input: {
+    latitude?: number | null
+    longitude?: number | null
+    address?: string | null
+  },
+  meta?: PunchRequestMeta,
+) {
+  const latDec = toGeoDecimal(input.latitude)
+  const lngDec = toGeoDecimal(input.longitude)
+  const hasGps = latDec !== null && lngDec !== null
+  const explicitAddress = input.address?.trim() || null
+  const fallbackGeo = meta?.geoAddress?.trim() || null
+  const addressVal = explicitAddress
+    ? explicitAddress.slice(0, 255)
+    : fallbackGeo
+    ? (hasGps ? fallbackGeo : `${fallbackGeo} (IP approx.)`).slice(0, 255)
+    : null
+
+  return {
+    latDec,
+    lngDec,
+    addressVal,
+    ipVal: meta?.ipAddress?.slice(0, 64) || null,
+    deviceVal: meta?.deviceInfo?.slice(0, 255) || null,
+  }
 }
 
 export class AttendanceServiceError extends AppError {
@@ -616,11 +645,7 @@ export async function selfCheckIn(
   const checkInDate = isFirstCheckIn ? toTimeDate(dateStr, timeStr) : existing.checkIn
   const workMode: AttendanceWorkMode = input.workMode ?? existing?.workMode ?? 'OFFICE'
   const notesValue = input.notes !== undefined ? input.notes : (existing?.notes ?? null)
-  const latDec = toGeoDecimal(input.latitude)
-  const lngDec = toGeoDecimal(input.longitude)
-  const addressVal = input.address?.trim() || null
-  const ipVal = meta?.ipAddress?.slice(0, 64) || null
-  const deviceVal = meta?.deviceInfo?.slice(0, 255) || null
+  const { latDec, lngDec, addressVal, ipVal, deviceVal } = resolvePunchGeoAndDevice(input, meta)
 
   const record = await prisma.$transaction(async (tx) => {
     const saved = existing
@@ -726,11 +751,7 @@ export async function selfBreakStart(
 
   const elapsedWork = calcElapsedMinutes(existing.activeSessionAt, nowInstant)
   const workMode: AttendanceWorkMode = input.workMode ?? existing.workMode
-  const latDec = toGeoDecimal(input.latitude)
-  const lngDec = toGeoDecimal(input.longitude)
-  const addressVal = input.address?.trim() || null
-  const ipVal = meta?.ipAddress?.slice(0, 64) || null
-  const deviceVal = meta?.deviceInfo?.slice(0, 255) || null
+  const { latDec, lngDec, addressVal, ipVal, deviceVal } = resolvePunchGeoAndDevice(input, meta)
 
   const record = await prisma.$transaction(async (tx) => {
     await tx.attendance.update({
@@ -802,11 +823,7 @@ export async function selfBreakEnd(
 
   const elapsedBreak = calcElapsedMinutes(existing.activeBreakAt, nowInstant)
   const workMode: AttendanceWorkMode = input.workMode ?? existing.workMode
-  const latDec = toGeoDecimal(input.latitude)
-  const lngDec = toGeoDecimal(input.longitude)
-  const addressVal = input.address?.trim() || null
-  const ipVal = meta?.ipAddress?.slice(0, 64) || null
-  const deviceVal = meta?.deviceInfo?.slice(0, 255) || null
+  const { latDec, lngDec, addressVal, ipVal, deviceVal } = resolvePunchGeoAndDevice(input, meta)
 
   const record = await prisma.$transaction(async (tx) => {
     await tx.attendance.update({
@@ -906,11 +923,7 @@ export async function selfCheckOut(
   const totalBreakMinutes = Math.max(0, existing.breakMinutes + addedBreak)
   const workMode: AttendanceWorkMode = input.workMode ?? existing.workMode
   const notesValue = input.notes !== undefined ? input.notes : existing.notes
-  const latDec = toGeoDecimal(input.latitude)
-  const lngDec = toGeoDecimal(input.longitude)
-  const addressVal = input.address?.trim() || null
-  const ipVal = meta?.ipAddress?.slice(0, 64) || null
-  const deviceVal = meta?.deviceInfo?.slice(0, 255) || null
+  const { latDec, lngDec, addressVal, ipVal, deviceVal } = resolvePunchGeoAndDevice(input, meta)
 
   const updated = await prisma.$transaction(async (tx) => {
     await tx.attendance.update({

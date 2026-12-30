@@ -18,11 +18,44 @@ import {
   attendanceIdSchema,
 } from './attendance.validation.js'
 
+function decodeHeaderValue(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  try {
+    return decodeURIComponent(trimmed)
+  } catch {
+    return trimmed
+  }
+}
+
+function extractProxyGeo(req: AuthenticatedRequest): {
+  geoAddress: string | null
+} {
+  const headers = req.headers
+  const city =
+    decodeHeaderValue(headers['x-vercel-ip-city']) ??
+    decodeHeaderValue(headers['cf-ipcity'])
+  const region =
+    decodeHeaderValue(headers['x-vercel-ip-country-region']) ??
+    decodeHeaderValue(headers['cf-region'])
+  const country =
+    decodeHeaderValue(headers['x-vercel-ip-country']) ??
+    decodeHeaderValue(headers['cf-ipcountry'])
+
+  const parts = [city, region, country].filter((part): part is string => Boolean(part))
+  return {
+    geoAddress: parts.length > 0 ? parts.join(', ').slice(0, 255) : null,
+  }
+}
+
 function extractPunchMeta(req: AuthenticatedRequest): attendanceService.PunchRequestMeta {
   const ua = req.headers['user-agent']
+  const { geoAddress } = extractProxyGeo(req)
   return {
     ipAddress: extractClientIp(req),
     deviceInfo: typeof ua === 'string' ? ua : null,
+    geoAddress,
   }
 }
 

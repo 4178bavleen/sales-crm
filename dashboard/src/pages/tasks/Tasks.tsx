@@ -21,11 +21,13 @@ import {
   Check,
   LayoutGrid,
   List,
+  Kanban,
   X,
   Bell,
   MessageSquarePlus,
 } from "lucide-react";
 import type { Priority, Task, TaskFormValues, TaskStatus } from "../../types/task";
+import type { TaskQuickCreateInput, TaskQuickPatch } from "../../types/taskUi";
 import { TASK_CANCEL_REASONS } from "../../types/task";
 import {
   dueBucket,
@@ -40,6 +42,7 @@ import {
   taskStatusStyles,
 } from "./taskColumns";
 import TaskForm from "../../components/ui/TaskForm";
+import TaskBoard from "../../components/ui/TaskBoard";
 import DataTable, { TablePagination } from "../../components/ui/DataTable";
 import TableSettings from "../../components/ui/TableSettings";
 import TaskDetailDialog from "../../components/ui/TaskDetailDialog";
@@ -163,7 +166,7 @@ export default function Tasks() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [view, setView] = useState<"list" | "grid">("list");
+  const [view, setView] = useState<"board" | "list" | "grid">("board");
   const [hiddenColumns, setHiddenColumns] = useState<string[]>([]);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
@@ -186,9 +189,10 @@ export default function Tasks() {
         setApiError("Your session has expired. Please sign in again.");
         return;
       }
-      const result = await request<{ items: ApiTask[] }>(ENDPOINTS.tasks.list, {
-        token,
-      });
+      const result = await request<{ items: ApiTask[] }>(
+        `${ENDPOINTS.tasks.list}?limit=100`,
+        { token },
+      );
       setTasks(result.items.map(mapApiTask));
     } catch (err) {
       setApiError(err instanceof ApiError ? err.message : "Failed to load tasks");
@@ -559,7 +563,7 @@ export default function Tasks() {
 
   async function updateTaskStatus(id: number, status: TaskStatus, cancelReason?: string) {
     const token = getSession()?.token;
-    if (!token) return;
+    if (!token) return false;
 
     try {
       const updated = await request<ApiTask>(ENDPOINTS.tasks.updateStatus(id), {
@@ -573,9 +577,87 @@ export default function Tasks() {
       const mapped = mapApiTask(updated);
       setTasks(prev => prev.map(t => (t.id === id ? mapped : t)));
       if (detailTask?.id === id) setDetailTask(mapped);
+      return true;
     } catch (err) {
       setApiError(err instanceof ApiError ? err.message : "Failed to update status");
+      return false;
     }
+  }
+
+  async function handleMoveTask(taskId: number, targetStatus: TaskStatus) {
+    const target = tasks.find((t) => t.id === taskId);
+    if (!target || target.status === targetStatus) return;
+
+    if (targetStatus === "CANCELLED") {
+      setCancellingTask(target);
+      setCancelReasonPreset(TASK_CANCEL_REASONS[0]);
+      setCustomCancelReason("");
+      return;
+    }
+
+    const previous = target;
+    setTasks((prev) =>
+      prev.map((t) => (t.id === taskId ? { ...t, status: targetStatus } : t))
+    );
+    const ok = await updateTaskStatus(taskId, targetStatus);
+    if (!ok) {
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? previous : t)));
+    }
+  }
+
+  async function handleQuickCreate(input: TaskQuickCreateInput) {
+    const token = getSession()?.token;
+    if (!token) {
+      setApiError("Your session has expired. Please sign in again.");
+      return;
+    }
+
+    try {
+      setApiError(null);
+      const created = await request<ApiTask>(ENDPOINTS.tasks.create, {
+        method: "POST",
+        token,
+        body: {
+          title: input.title,
+          dueAt: new Date(`${input.dueAt}T12:00:00`).toISOString(),
+          priority: input.priority,
+          status: input.status,
+          assignedToId: input.assignedToId,
+        },
+      });
+      const mapped = mapApiTask(created);
+      setTasks((prev) => [mapped, ...prev]);
+    } catch (err) {
+      setApiError(err instanceof ApiError ? err.message : "Failed to create task");
+      throw err;
+    }
+  }
+
+  async function handleQuickUpdate(taskId: number, patch: TaskQuickPatch) {
+    const token = getSession()?.token;
+    if (!token) {
+      setApiError("Your session has expired. Please sign in again.");
+      return;
+    }
+
+    if (patch.status && Object.keys(patch).length === 1) {
+      await updateTaskStatus(taskId, patch.status);
+      return;
+    }
+
+    const body: Record<string, unknown> = { ...patch };
+    if (patch.dueAt) {
+      body.dueAt = new Date(`${patch.dueAt}T12:00:00`).toISOString();
+    }
+
+    const updated = await request<ApiTask>(ENDPOINTS.tasks.update(taskId), {
+      method: "PATCH",
+      token,
+      body,
+    });
+    const mapped = mapApiTask(updated);
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? mapped : t)));
+    if (detailTask?.id === taskId) setDetailTask(mapped);
   }
 
   async function toggleComplete(task: Task) {
@@ -584,6 +666,7 @@ export default function Tasks() {
   }
 
   async function deleteTask(id: number) {
+    if (!window.confirm("Delete this task?")) return;
     const token = getSession()?.token;
     if (!token) return;
 
@@ -600,10 +683,21 @@ export default function Tasks() {
   }
 
   const userPermissions = getSession()?.user?.permissions || [];
+  const canCreateTasks =
+    isAdmin ||
+    userPermissions.length === 0 ||
+    userPermissions.includes("tasks.create");
   const canManageTasks =
+    isAdmin ||
     userPermissions.length === 0 ||
     userPermissions.includes("tasks.edit") ||
     userPermissions.includes("tasks.manage");
+  const canDeleteTasks =
+    isAdmin ||
+    userPermissions.length === 0 ||
+    userPermissions.includes("tasks.delete");
+  const canReassignTasks =
+    isAdmin || (currentUser?.role ?? "").toUpperCase() === "SALES_MANAGER";
 
   async function handleSendManualReminder() {
     if (!remindingTask) return;
@@ -701,21 +795,6 @@ export default function Tasks() {
     XLSX.writeFile(workbook, "sales-crm-tasks.xlsx");
   }
 
-  // Full-page create / edit form
-  if (showCreateModal || editingTask) {
-    return (
-      <TaskForm
-        mode={editingTask ? "edit" : "create"}
-        values={editingTask ? toFormValues(editingTask) : undefined}
-        onClose={() => {
-          setShowCreateModal(false);
-          setEditingTask(null);
-        }}
-        onSubmit={handleSaveTask}
-      />
-    );
-  }
-
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -795,7 +874,7 @@ export default function Tasks() {
         </div>
       </div>
 
-      {/* KPI Cards Row (5 Cards - using Global StatCard) */}
+      {/* KPI Cards Row (5 Cards - clickable quick filters) */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <StatCard
           label="Total Tasks"
@@ -805,6 +884,12 @@ export default function Tasks() {
           color="blue"
           sparklineData={sparklineTrends.total}
           sparklineId="task-stat-dyn-total"
+          isActive={statusFilter.length === 0 && dueFilter === "All Time"}
+          onClick={() => {
+            setStatusFilter([]);
+            setDueFilter("All Time");
+            setPage(1);
+          }}
         />
 
         <StatCard
@@ -815,6 +900,13 @@ export default function Tasks() {
           color="sky"
           sparklineData={sparklineTrends.open}
           sparklineId="task-stat-dyn-open"
+          isActive={statusFilter.length === 1 && statusFilter[0] === "OPEN"}
+          onClick={() => {
+            setStatusFilter((prev) =>
+              prev.length === 1 && prev[0] === "OPEN" ? [] : ["OPEN"]
+            );
+            setPage(1);
+          }}
         />
 
         <StatCard
@@ -825,6 +917,13 @@ export default function Tasks() {
           color="amber"
           sparklineData={sparklineTrends.inProgress}
           sparklineId="task-stat-dyn-progress"
+          isActive={statusFilter.length === 1 && statusFilter[0] === "IN_PROGRESS"}
+          onClick={() => {
+            setStatusFilter((prev) =>
+              prev.length === 1 && prev[0] === "IN_PROGRESS" ? [] : ["IN_PROGRESS"]
+            );
+            setPage(1);
+          }}
         />
 
         <StatCard
@@ -835,6 +934,13 @@ export default function Tasks() {
           color="emerald"
           sparklineData={sparklineTrends.completed}
           sparklineId="task-stat-dyn-completed"
+          isActive={statusFilter.length === 1 && statusFilter[0] === "COMPLETED"}
+          onClick={() => {
+            setStatusFilter((prev) =>
+              prev.length === 1 && prev[0] === "COMPLETED" ? [] : ["COMPLETED"]
+            );
+            setPage(1);
+          }}
         />
 
         <StatCard
@@ -845,6 +951,11 @@ export default function Tasks() {
           color="rose"
           sparklineData={sparklineTrends.overdue}
           sparklineId="task-stat-dyn-overdue"
+          isActive={dueFilter === "Overdue"}
+          onClick={() => {
+            setDueFilter((prev) => (prev === "Overdue" ? "All Time" : "Overdue"));
+            setPage(1);
+          }}
         />
       </div>
 
@@ -1066,6 +1177,19 @@ export default function Tasks() {
           <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
             <button
               type="button"
+              onClick={() => setView("board")}
+              title="Board view (Trello)"
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition cursor-pointer ${
+                view === "board"
+                  ? "bg-white text-blue-600 shadow-2xs"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <Kanban size={14} />
+              <span className="hidden sm:inline">Board</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setView("list")}
               title="List view"
               className={`rounded-md p-1.5 transition cursor-pointer ${
@@ -1090,11 +1214,13 @@ export default function Tasks() {
             </button>
           </div>
 
-          <TableSettings
-            columns={taskColumnOptions}
-            hidden={hiddenColumns}
-            onChange={setHiddenColumns}
-          />
+          {view === "list" && (
+            <TableSettings
+              columns={taskColumnOptions}
+              hidden={hiddenColumns}
+              onChange={setHiddenColumns}
+            />
+          )}
         </div>
       </div>
 
@@ -1124,8 +1250,51 @@ export default function Tasks() {
         </div>
       )}
 
-      {/* Main Tasks Table / Grid Card */}
-      <div className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+      {/* Main Tasks Board / Table / Grid Card */}
+      <div
+        className={`rounded-2xl border border-slate-200 shadow-2xs overflow-hidden ${
+          view === "board" ? "bg-[#eef3fb]" : "bg-white"
+        }`}
+      >
+        {view === "board" && (
+          loading && tasks.length === 0 ? (
+            <div className="py-16 text-center text-slate-500">
+              <p className="text-sm font-medium">Loading task board...</p>
+            </div>
+          ) : (
+            <TaskBoard
+              tasks={filteredTasks}
+              users={
+                backendUsers.length > 0
+                  ? backendUsers
+                  : currentUser?.id && currentUserName
+                  ? [{ id: currentUser.id, name: currentUserName }]
+                  : []
+              }
+              defaultAssigneeId={currentUser?.id}
+              canCreate={canCreateTasks}
+              canEdit={canManageTasks}
+              canDelete={canDeleteTasks}
+              canRemind={canManageTasks}
+              canReassign={canReassignTasks}
+              onCardClick={(task) => setDetailTask(task)}
+              onMoveTask={(taskId, targetStatus) => void handleMoveTask(taskId, targetStatus)}
+              onQuickCreate={handleQuickCreate}
+              onToggleComplete={(task) => void toggleComplete(task)}
+              onEditTask={(task) => setEditingTask(task)}
+              onAddUpdate={(task) => {
+                setUpdatingTask(task);
+                setTaskUpdateNote("");
+              }}
+              onSendReminder={(task) => {
+                setRemindingTask(task);
+                setRemindCustomNote("");
+              }}
+              onDeleteTask={(taskId) => void deleteTask(taskId)}
+            />
+          )
+        )}
+
         {view === "list" && (
           <DataTable<Task>
             columns={paginatedColumns}
@@ -1329,21 +1498,49 @@ export default function Tasks() {
           </div>
         )}
 
-        {/* Pagination bar */}
-        <TablePagination
-          total={filteredTasks.length}
-          page={currentPage}
-          pageSize={pageSize}
-          onPageChange={setPage}
-          onPageSizeChange={setPageSize}
-        />
+        {/* Pagination bar (List & Grid views) */}
+        {view !== "board" && (
+          <TablePagination
+            total={filteredTasks.length}
+            page={currentPage}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+          />
+        )}
       </div>
 
-      {/* Task Detail Dialog */}
+      {/* Interactive Trello-style Task Card Modal */}
       {detailTask && (
         <TaskDetailDialog
           task={detailTask}
           onClose={closeDetailTask}
+          users={
+            backendUsers.length > 0
+              ? backendUsers
+              : currentUser?.id && currentUserName
+              ? [{ id: currentUser.id, name: currentUserName }]
+              : []
+          }
+          canEdit={canManageTasks}
+          canDelete={canDeleteTasks}
+          canRemind={canManageTasks}
+          canReassign={canReassignTasks}
+          onQuickUpdate={handleQuickUpdate}
+          onRequestCancel={(task) => {
+            setCancellingTask(task);
+            setCancelReasonPreset(TASK_CANCEL_REASONS[0]);
+            setCustomCancelReason("");
+          }}
+          onEditFull={(task) => {
+            closeDetailTask();
+            setEditingTask(task);
+          }}
+          onRemind={(task) => {
+            setRemindingTask(task);
+            setRemindCustomNote("");
+          }}
+          onDelete={deleteTask}
         />
       )}
 
@@ -1652,6 +1849,18 @@ export default function Tasks() {
             </div>
           </div>
         </div>
+      )}
+      {/* Quick Create / Edit Task Modal (renders over the board) */}
+      {(showCreateModal || editingTask) && (
+        <TaskForm
+          mode={editingTask ? "edit" : "create"}
+          values={editingTask ? toFormValues(editingTask) : undefined}
+          onClose={() => {
+            setShowCreateModal(false);
+            setEditingTask(null);
+          }}
+          onSubmit={handleSaveTask}
+        />
       )}
     </div>
   );

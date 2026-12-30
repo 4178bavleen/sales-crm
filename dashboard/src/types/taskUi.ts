@@ -1,5 +1,5 @@
 import type { ComponentType, SVGProps } from "react";
-import type { Task } from "./task";
+import type { Priority, Task, TaskStatus } from "./task";
 import type { DataTableColumn } from "./dataTable";
 
 /** Icon component signature used by the tasks UI (lucide icons). */
@@ -47,7 +47,58 @@ export type TaskSeedRow = [
 
 export type TaskColumn = DataTableColumn<Task>;
 
+export type TaskAssigneeOption = {
+  id: number;
+  name: string;
+};
+
+export type TaskQuickPatch = {
+  title?: string;
+  description?: string | null;
+  status?: TaskStatus;
+  priority?: Priority;
+  dueAt?: string;
+  assignedToId?: number;
+};
+
+export type TaskQuickCreateInput = {
+  title: string;
+  status: TaskStatus;
+  priority: Priority;
+  dueAt: string;
+  assignedToId: number;
+};
+
 export type TaskDetailDialogProps = {
   task: Task;
   onClose: () => void;
+  users?: TaskAssigneeOption[];
+  canEdit?: boolean;
+  canDelete?: boolean;
+  canRemind?: boolean;
+  canReassign?: boolean;
+  onQuickUpdate?: (taskId: number, patch: TaskQuickPatch) => Promise<void>;
+  onRequestCancel?: (task: Task) => void;
+  onEditFull?: (task: Task) => void;
+  onRemind?: (task: Task) => void;
+  onDelete?: (taskId: number) => Promise<void>;
+};
+
+export type TaskBoardProps = {
+  tasks: Task[];
+  users: TaskAssigneeOption[];
+  defaultAssigneeId?: number;
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
+  canRemind?: boolean;
+  canReassign?: boolean;
+  onCardClick: (task: Task) => void;
+  onMoveTask: (taskId: number, targetStatus: TaskStatus) => void;
+  onQuickCreate: (input: TaskQuickCreateInput) => Promise<void>;
+  onToggleComplete: (task: Task) => void;
+  onEditTask: (task: Task) => void;
+  onAddUpdate: (task: Task) => void;
+  onSendReminder: (task: Task) => void;
+  onDeleteTask: (taskId: number) => void;
 };

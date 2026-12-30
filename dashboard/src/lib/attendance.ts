@@ -127,12 +127,24 @@ export async function fetchAttendanceTracking(
   );
 }
 
-/** Captures browser GPS coordinates if granted within 2.5s; returns null gracefully otherwise. */
+/** Captures browser GPS coordinates when permitted; waits longer if user is responding to a prompt. */
 export async function captureOptionalLocation(): Promise<{
   latitude: number;
   longitude: number;
 } | null> {
   if (typeof navigator === "undefined" || !navigator.geolocation) return null;
+
+  let timeoutMs = 8000;
+  try {
+    if (navigator.permissions?.query) {
+      const status = await navigator.permissions.query({ name: "geolocation" });
+      if (status.state === "denied") return null;
+      timeoutMs = status.state === "prompt" ? 12000 : 6000;
+    }
+  } catch {
+    // Some browsers throw on permissions.query('geolocation'); fall back to 8s timeout
+  }
+
   return new Promise((resolve) => {
     let settled = false;
     const timer = window.setTimeout(() => {
@@ -140,7 +152,7 @@ export async function captureOptionalLocation(): Promise<{
         settled = true;
         resolve(null);
       }
-    }, 2500);
+    }, timeoutMs + 300);
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
@@ -158,7 +170,7 @@ export async function captureOptionalLocation(): Promise<{
         window.clearTimeout(timer);
         resolve(null);
       },
-      { enableHighAccuracy: false, timeout: 2200, maximumAge: 60_000 },
+      { enableHighAccuracy: false, timeout: timeoutMs, maximumAge: 60_000 },
     );
   });
 }
