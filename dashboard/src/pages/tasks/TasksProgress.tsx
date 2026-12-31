@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import {
-  ArrowUpRight,
   FileSpreadsheet,
-  Kanban,
   Loader2,
   RotateCw,
   Search,
@@ -305,15 +302,6 @@ export default function TasksProgress() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            to="/tasks"
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
-          >
-            <Kanban className="h-3.5 w-3.5 text-[#1d61e7]" />
-            <span>Kanban Board</span>
-            <ArrowUpRight className="h-3 w-3 text-slate-400" />
-          </Link>
-
           <button
             type="button"
             onClick={() => void loadProgress(true)}

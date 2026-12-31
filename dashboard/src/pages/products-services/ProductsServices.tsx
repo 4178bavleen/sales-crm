@@ -291,9 +291,6 @@ export default function ProductsServices() {
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Products & Services
           </h1>
-          <p className="mt-1 text-xs text-slate-600">
-            Manage your catalog offerings, service packages, and deal line items.
-          </p>
         </div>
 
         <div className="flex items-center gap-2.5">

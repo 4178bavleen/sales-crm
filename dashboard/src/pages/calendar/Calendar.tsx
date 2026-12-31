@@ -758,10 +758,7 @@ export default function Calendar() {
             <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
               Company Calendar
             </h1>
-            <p className="mt-0.5 text-xs text-slate-500">
-              Holidays, leaves, birthdays &amp; work anniversaries
-              {canViewMeetings || canViewTasks ? ", meetings & tasks" : ""} in one view.
-            </p>
+         
           </div>
         </div>
 

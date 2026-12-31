@@ -627,9 +627,7 @@ export default function DailyCalls() {
             <PhoneCall className="text-[#1d61e7]" size={26} />
             Daily Calls
           </h1>
-          <p className="mt-0.5 text-xs text-slate-500 sm:mt-1">
-            Call activity recorded against your CRM records
-          </p>
+         
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

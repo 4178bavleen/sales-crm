@@ -99,10 +99,7 @@ export default function ImportModal({
                   <Download size={14} className="text-[#1d61e7]" />
                   Need the Import Template?
                 </h3>
-                <p className="mt-1 text-[11px] text-slate-600 leading-relaxed">
-                  Use our standardized template to format your data with the right columns
-                  (Lead Name, Company, Email, Phone, Source, Status, Priority).
-                </p>
+               
               </div>
             </div>
 
@@ -193,44 +190,7 @@ export default function ImportModal({
             )}
           </div>
 
-          {/* Supported Columns Reference */}
-          <div className="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
-            <p className="text-[11px] font-semibold text-slate-700 uppercase tracking-wider mb-2">
-              Columns in Template (matches Leads table)
-            </p>
-            <div className="flex flex-wrap gap-1.5 text-[11px]">
-              <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-800">
-                Lead Name *
-              </span>
-              <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
-                Company
-              </span>
-              <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
-                Email
-              </span>
-              <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
-                Phone
-              </span>
-              <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
-                Lead Source
-              </span>
-              <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
-                Status
-              </span>
-              <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
-                Priority
-              </span>
-              <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
-                Owner
-              </span>
-              <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
-                Next Follow-up
-              </span>
-              <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
-                Notes
-              </span>
-            </div>
-          </div>
+         
         </div>
 
         {/* Footer */}
