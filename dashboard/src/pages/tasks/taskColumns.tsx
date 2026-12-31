@@ -12,6 +12,7 @@ import {
   Users,
   XCircle,
 } from "lucide-react";
+import Avatar from "../../components/ui/Avatar";
 import type { TaskColumn, TaskCsvField, TaskField } from "../../types/taskUi";
 import type { Priority, TaskLinkKind, TaskStatus } from "../../types/task";
 import { TASK_LINK_LABELS } from "../../types/task";
@@ -306,8 +307,19 @@ export const taskColumns: TaskColumn[] = [
     className: "whitespace-nowrap text-xs font-bold text-slate-950",
     cell: task => (
       <span className="inline-flex items-center gap-2">
-        <UserRound size={13} className="shrink-0 text-slate-600" />
-        {task.assignedTo || "—"}
+        <Avatar
+          name={task.assignedTo || "?"}
+          seed={task.assignedToId ?? task.id}
+          src={task.assignedToAvatar}
+          size={24}
+          title={
+            task.assignedToDesignation
+              ? `${task.assignedTo} (${task.assignedToDesignation})`
+              : task.assignedTo || "Unassigned"
+          }
+          className="ring-2 ring-white shadow-2xs"
+        />
+        <span className="truncate">{task.assignedTo || "—"}</span>
       </span>
     ),
   },

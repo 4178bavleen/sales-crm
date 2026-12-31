@@ -110,6 +110,7 @@ export default function TaskBoard({
   onCardClick,
   onMoveTask,
   onQuickCreate,
+  onQuickReassign,
   onToggleComplete,
   onEditTask,
   onAddUpdate,
@@ -137,17 +138,29 @@ export default function TaskBoard({
   } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
+  // Trello-style clickable member reassign popover state
+  const [memberMenu, setMemberMenu] = useState<{
+    task: Task;
+    x: number;
+    y: number;
+  } | null>(null);
+  const memberMenuRef = useRef<HTMLDivElement>(null);
+  const [reassigningUserId, setReassigningUserId] = useState<number | null>(null);
+
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setCardMenu(null);
       }
+      if (memberMenuRef.current && !memberMenuRef.current.contains(e.target as Node)) {
+        setMemberMenu(null);
+      }
     }
-    if (cardMenu) {
+    if (cardMenu || memberMenu) {
       document.addEventListener("mousedown", handleClickOutside);
     }
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [cardMenu]);
+  }, [cardMenu, memberMenu]);
 
   const openQuickComposer = (status: TaskStatus) => {
     setAddingInStatus(status);
@@ -382,15 +395,44 @@ export default function TaskBoard({
                         )}
                       </div>
 
-                      <div
-                        className="shrink-0"
-                        title={`Assigned to ${task.assignedTo || "Unassigned"}`}
-                      >
-                        <Avatar
-                          name={task.assignedTo || "?"}
-                          seed={task.assignedToId ?? task.id}
-                          size={20}
-                        />
+                      <div className="shrink-0">
+                        {canReassign && onQuickReassign && users.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              setMemberMenu({
+                                task,
+                                x: Math.min(rect.right - 224, window.innerWidth - 236),
+                                y: Math.min(rect.bottom + 6, window.innerHeight - 280),
+                              });
+                            }}
+                            title={`Assigned to ${task.assignedTo || "Unassigned"}${
+                              task.assignedToDesignation ? ` (${task.assignedToDesignation})` : ""
+                            } — click to reassign`}
+                            className="group/avatar relative inline-flex rounded-full transition-transform hover:scale-110 focus:outline-none cursor-pointer"
+                          >
+                            <Avatar
+                              name={task.assignedTo || "?"}
+                              seed={task.assignedToId ?? task.id}
+                              src={task.assignedToAvatar}
+                              size={26}
+                              className="ring-2 ring-white shadow-2xs group-hover/avatar:ring-[#1d61e7]"
+                            />
+                          </button>
+                        ) : (
+                          <Avatar
+                            name={task.assignedTo || "?"}
+                            seed={task.assignedToId ?? task.id}
+                            src={task.assignedToAvatar}
+                            size={26}
+                            title={`Assigned to ${task.assignedTo || "Unassigned"}${
+                              task.assignedToDesignation ? ` (${task.assignedToDesignation})` : ""
+                            }`}
+                            className="ring-2 ring-white shadow-2xs"
+                          />
+                        )}
                       </div>
                     </div>
                   </div>
@@ -441,22 +483,48 @@ export default function TaskBoard({
 
                   <div className="grid grid-cols-2 gap-1.5">
                     {canReassign && users.length > 0 ? (
-                      <select
-                        value={quickAssigneeId}
-                        onChange={(e) => setQuickAssigneeId(Number(e.target.value))}
-                        aria-label="Assignee"
-                        className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 outline-none focus:border-[#1d61e7]"
-                      >
-                        {users.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.name}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-1.5 py-0.5">
+                        {(() => {
+                          const pickedUser = users.find((u) => u.id === quickAssigneeId);
+                          return (
+                            <Avatar
+                              name={pickedUser?.name || "?"}
+                              seed={pickedUser?.id || 1}
+                              src={pickedUser?.avatarPath}
+                              size={20}
+                            />
+                          );
+                        })()}
+                        <select
+                          value={quickAssigneeId}
+                          onChange={(e) => setQuickAssigneeId(Number(e.target.value))}
+                          aria-label="Assignee"
+                          className="min-w-0 flex-1 bg-transparent py-0.5 text-[11px] font-medium text-slate-700 outline-none"
+                        >
+                          {users.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     ) : (
-                      <span className="truncate rounded-lg border border-slate-100 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-500">
-                        {users.find((u) => u.id === (quickAssigneeId || defaultAssigneeId))?.name ||
-                          "Me"}
+                      <span className="inline-flex items-center gap-1.5 truncate rounded-lg border border-slate-100 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-500">
+                        {(() => {
+                          const selfUser = users.find((u) => u.id === (quickAssigneeId || defaultAssigneeId));
+                          return (
+                            <Avatar
+                              name={selfUser?.name || "Me"}
+                              seed={selfUser?.id || 1}
+                              src={selfUser?.avatarPath}
+                              size={18}
+                            />
+                          );
+                        })()}
+                        <span className="truncate">
+                          {users.find((u) => u.id === (quickAssigneeId || defaultAssigneeId))?.name ||
+                            "Me"}
+                        </span>
                       </span>
                     )}
 
@@ -620,6 +688,79 @@ export default function TaskBoard({
                 </button>
               </>
             )}
+          </div>,
+          document.body
+        )}
+
+      {/* Trello-Style Member Quick-Assign Popover */}
+      {memberMenu &&
+        createPortal(
+          <div
+            ref={memberMenuRef}
+            style={{ top: memberMenu.y, left: Math.max(12, memberMenu.x) }}
+            className="fixed z-50 w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl animate-in fade-in zoom-in-95 duration-100"
+          >
+            <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-slate-100 mb-1">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Assign Member
+              </span>
+              <button
+                type="button"
+                onClick={() => setMemberMenu(null)}
+                className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+              >
+                <X size={12} />
+              </button>
+            </div>
+            <div className="max-h-60 overflow-y-auto space-y-0.5">
+              {users.map((u) => {
+                const isSelected = memberMenu.task.assignedToId === u.id;
+                const isSaving = reassigningUserId === u.id;
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    disabled={reassigningUserId !== null}
+                    onClick={() => {
+                      if (isSelected || !onQuickReassign) {
+                        setMemberMenu(null);
+                        return;
+                      }
+                      const taskId = memberMenu.task.id;
+                      setReassigningUserId(u.id);
+                      void onQuickReassign(taskId, u.id).finally(() => {
+                        setReassigningUserId(null);
+                        setMemberMenu(null);
+                      });
+                    }}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition cursor-pointer ${
+                      isSelected ? "bg-blue-50 text-[#1d61e7]" : "hover:bg-slate-50 text-slate-800"
+                    }`}
+                  >
+                    <Avatar
+                      name={u.name}
+                      seed={u.id}
+                      src={u.avatarPath}
+                      size={26}
+                      className="ring-1 ring-slate-200"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold">{u.name}</p>
+                      {u.designationTitle && (
+                        <p className="truncate text-[10px] text-slate-400">
+                          {u.designationTitle}
+                        </p>
+                      )}
+                    </div>
+                    {isSaving ? (
+                      <span className="text-[10px] text-slate-400">...</span>
+                    ) : isSelected ? (
+                      <Check size={14} className="shrink-0 text-[#1d61e7]" />
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
           </div>,
           document.body
         )}

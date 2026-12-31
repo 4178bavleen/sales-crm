@@ -70,11 +70,18 @@ function dayOfWeekLetter(month: string, day: number): string {
 }
 
 type AttendanceMonthlyViewProps = {
+  employees: AttendanceEmployeeOption[];
   departments: AttendanceDepartmentOption[];
+  canViewAll?: boolean;
 };
 
-export default function AttendanceMonthlyView({ departments }: AttendanceMonthlyViewProps) {
+export default function AttendanceMonthlyView({
+  employees: employeeOptions,
+  departments,
+  canViewAll = true,
+}: AttendanceMonthlyViewProps) {
   const [month, setMonth] = useState(currentMonthInputValue());
+  const [userId, setUserId] = useState<number | undefined>(undefined);
   const [departmentId, setDepartmentId] = useState<number | undefined>(undefined);
   const [search, setSearch] = useState("");
   const [employees, setEmployees] = useState<AttendanceEmployeeOption[]>([]);
@@ -89,8 +96,9 @@ export default function AttendanceMonthlyView({ departments }: AttendanceMonthly
     try {
       const response = await fetchMonthlyAttendance({
         month,
-        departmentId,
-        search: search.trim() || undefined,
+        userId: canViewAll ? userId : undefined,
+        departmentId: canViewAll ? departmentId : undefined,
+        search: canViewAll ? search.trim() || undefined : undefined,
       });
       setEmployees(response.employees);
       setRecords(response.records);
@@ -102,7 +110,7 @@ export default function AttendanceMonthlyView({ departments }: AttendanceMonthly
     } finally {
       setLoading(false);
     }
-  }, [month, departmentId, search]);
+  }, [month, userId, departmentId, search, canViewAll]);
 
   useEffect(() => {
     void loadMonth();
@@ -218,36 +226,72 @@ export default function AttendanceMonthlyView({ departments }: AttendanceMonthly
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search
-                size={14}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-              />
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search employee..."
-                className="w-44 rounded-xl border border-slate-200 py-2 pl-8 pr-3 text-xs text-slate-800 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100"
-              />
-            </div>
+            {canViewAll && (
+              <>
+                <div className="relative">
+                  <Search
+                    size={14}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Search employee..."
+                    className="w-44 rounded-xl border border-slate-200 py-2 pl-8 pr-3 text-xs text-slate-800 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100"
+                  />
+                </div>
 
-            {departments.length > 0 && (
-              <select
-                value={departmentId ?? ""}
-                onChange={(event) =>
-                  setDepartmentId(event.target.value ? Number(event.target.value) : undefined)
-                }
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100"
-                aria-label="Filter by department"
-              >
-                <option value="">All departments</option>
-                {departments.map((dept) => (
-                  <option key={dept.id} value={dept.id}>
-                    {dept.name}
-                  </option>
-                ))}
-              </select>
+                {employeeOptions.length > 0 && (
+                  <select
+                    value={userId ?? ""}
+                    onChange={(event) =>
+                      setUserId(event.target.value ? Number(event.target.value) : undefined)
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100"
+                    aria-label="Filter by employee"
+                  >
+                    <option value="">All employees</option>
+                    {employeeOptions.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {departments.length > 0 && (
+                  <select
+                    value={departmentId ?? ""}
+                    onChange={(event) =>
+                      setDepartmentId(event.target.value ? Number(event.target.value) : undefined)
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100"
+                    aria-label="Filter by department"
+                  >
+                    <option value="">All departments</option>
+                    {departments.map((dept) => (
+                      <option key={dept.id} value={dept.id}>
+                        {dept.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {(search || userId || departmentId) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch("");
+                      setUserId(undefined);
+                      setDepartmentId(undefined);
+                    }}
+                    className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+                  >
+                    Reset
+                  </button>
+                )}
+              </>
             )}
 
             <button

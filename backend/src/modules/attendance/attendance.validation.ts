@@ -35,6 +35,9 @@ const monthSchema = z
 
 export const attendanceIdSchema = z.coerce.number().int().positive()
 
+export const ATTENDANCE_WORK_MODES = ['OFFICE', 'WFH', 'FIELD_VISIT'] as const
+export type AttendanceWorkMode = (typeof ATTENDANCE_WORK_MODES)[number]
+
 export const listAttendanceSchema = z
   .object({
     page: z.coerce.number().int().min(1).default(1),
@@ -45,6 +48,7 @@ export const listAttendanceSchema = z
     userId: z.coerce.number().int().positive().optional(),
     departmentId: z.coerce.number().int().positive().optional(),
     status: z.enum(ATTENDANCE_STATUSES).optional(),
+    workMode: z.enum(ATTENDANCE_WORK_MODES).optional(),
     search: z.string().trim().max(100).optional(),
   })
   .refine((data) => !data.from || !data.to || data.from <= data.to, {
@@ -58,9 +62,6 @@ export const monthlyAttendanceSchema = z.object({
   departmentId: z.coerce.number().int().positive().optional(),
   search: z.string().trim().max(100).optional(),
 })
-
-export const ATTENDANCE_WORK_MODES = ['OFFICE', 'WFH', 'FIELD_VISIT'] as const
-export type AttendanceWorkMode = (typeof ATTENDANCE_WORK_MODES)[number]
 
 export const selfPunchSchema = z.object({
   date: dateSchema.optional(),
@@ -87,6 +88,7 @@ export const selfTodayQuerySchema = z.object({
 
 export const attendanceTrackingQuerySchema = z.object({
   date: dateSchema.optional(),
+  userId: z.coerce.number().int().positive().optional(),
   departmentId: z.coerce.number().int().positive().optional(),
   workMode: z.enum(ATTENDANCE_WORK_MODES).optional(),
   sessionState: z.enum(['NOT_CHECKED_IN', 'WORKING', 'ON_BREAK', 'CHECKED_OUT']).optional(),

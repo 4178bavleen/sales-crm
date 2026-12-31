@@ -43,6 +43,7 @@ import {
 } from "./taskColumns";
 import TaskForm from "../../components/ui/TaskForm";
 import TaskBoard from "../../components/ui/TaskBoard";
+import Avatar from "../../components/ui/Avatar";
 import DataTable, { TablePagination } from "../../components/ui/DataTable";
 import TableSettings from "../../components/ui/TableSettings";
 import TaskDetailDialog from "../../components/ui/TaskDetailDialog";
@@ -61,9 +62,26 @@ type ApiTask = {
   status: Task["status"];
   assignedToId: number;
   createdById: number;
-  assignedTo?: { id: number; name: string; email: string } | null;
-  createdBy?: { id: number; name: string; email: string } | null;
-  completedBy?: { id: number; name: string } | null;
+  assignedTo?: {
+    id: number;
+    name: string;
+    email: string;
+    employeeProfile?: {
+      avatarPath?: string | null;
+      designationTitle?: string | null;
+    } | null;
+  } | null;
+  createdBy?: {
+    id: number;
+    name: string;
+    email: string;
+    employeeProfile?: { avatarPath?: string | null } | null;
+  } | null;
+  completedBy?: {
+    id: number;
+    name: string;
+    employeeProfile?: { avatarPath?: string | null } | null;
+  } | null;
   completedAt: string | null;
   completionNote: string | null;
   cancelReason?: { id: number; name: string } | null;
@@ -84,13 +102,17 @@ function mapApiTask(item: ApiTask): Task {
     description: item.description ?? "",
     assignedTo: item.assignedTo?.name ?? "",
     assignedToId: item.assignedToId,
+    assignedToAvatar: item.assignedTo?.employeeProfile?.avatarPath ?? null,
+    assignedToDesignation: item.assignedTo?.employeeProfile?.designationTitle ?? null,
     createdBy: item.createdBy?.name ?? "",
     createdById: item.createdById,
+    createdByAvatar: item.createdBy?.employeeProfile?.avatarPath ?? null,
     dueAt: item.dueAt ? item.dueAt.slice(0, 10) : "",
     priority: item.priority,
     status: item.status,
     completedAt: item.completedAt ? item.completedAt.slice(0, 10) : "",
     completedBy: item.completedBy?.name ?? "",
+    completedByAvatar: item.completedBy?.employeeProfile?.avatarPath ?? null,
     completionNote: item.completionNote ?? "",
     cancelReason: item.cancelReason?.name ?? "",
     rescheduleCount: item.rescheduleCount ?? 0,
@@ -174,7 +196,9 @@ export default function Tasks() {
   // Backend options
   const [backendStatuses, setBackendStatuses] = useState<TaskStatus[]>([]);
   const [backendPriorities, setBackendPriorities] = useState<Priority[]>([]);
-  const [backendUsers, setBackendUsers] = useState<{ id: number; name: string }[]>([]);
+  const [backendUsers, setBackendUsers] = useState<
+    { id: number; name: string; avatarPath?: string | null; designationTitle?: string | null }[]
+  >([]);
 
   // Dropdown toggles
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
@@ -206,7 +230,12 @@ export default function Tasks() {
     const token = getSession()?.token;
     if (token) {
       request<{
-        users?: { id: number; name: string }[];
+        users?: {
+          id: number;
+          name: string;
+          avatarPath?: string | null;
+          designationTitle?: string | null;
+        }[];
         priorities?: Priority[];
         statuses?: TaskStatus[];
       }>(ENDPOINTS.tasks.options, { token })
@@ -375,6 +404,35 @@ export default function Tasks() {
     }
     return ["All Assignees", ...Array.from(set).sort()];
   }, [isAdmin, currentUserName, tasks, backendUsers]);
+
+  const assigneeMembers = useMemo(() => {
+    const byName = new Map<
+      string,
+      { id: number; name: string; avatarPath?: string | null; designationTitle?: string | null }
+    >();
+    if (isAdmin) {
+      for (const u of backendUsers) {
+        if (u.name) byName.set(u.name, u);
+      }
+      for (const t of tasks) {
+        if (t.assignedTo && t.assignedTo !== "Unassigned" && !byName.has(t.assignedTo)) {
+          byName.set(t.assignedTo, {
+            id: t.assignedToId ?? t.id,
+            name: t.assignedTo,
+            avatarPath: t.assignedToAvatar,
+            designationTitle: t.assignedToDesignation,
+          });
+        }
+      }
+    } else if (currentUserName && currentUser?.id) {
+      byName.set(currentUserName, {
+        id: currentUser.id,
+        name: currentUserName,
+        avatarPath: currentUser.avatarPath ?? null,
+      });
+    }
+    return Array.from(byName.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [isAdmin, backendUsers, tasks, currentUserName, currentUser]);
 
   const availableStatuses = useMemo(() => {
     const set = new Set<TaskStatus>(backendStatuses);
@@ -1081,8 +1139,60 @@ export default function Tasks() {
             )}
           </div>
 
-          {/* Assignee Filter */}
-          <div className="relative">
+          {/* Trello Member Avatar Quick-Filter Stack + Assignee Filter */}
+          <div className="relative flex items-center gap-2">
+            {assigneeMembers.length > 0 && (
+              <div className="hidden md:flex items-center -space-x-1.5 pr-0.5">
+                {assigneeMembers.slice(0, 6).map((member) => {
+                  const isActive = selectedAssignee === member.name;
+                  return (
+                    <button
+                      key={member.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedAssignee((prev) =>
+                          prev === member.name ? "" : member.name
+                        );
+                        setPage(1);
+                      }}
+                      title={
+                        isActive
+                          ? `Showing ${member.name}'s tasks (click to clear)`
+                          : `Filter by ${member.name}`
+                      }
+                      className={`relative rounded-full transition-transform hover:z-10 hover:scale-110 focus:outline-none cursor-pointer ${
+                        isActive ? "z-10 scale-105" : ""
+                      }`}
+                    >
+                      <Avatar
+                        name={member.name}
+                        seed={member.id}
+                        src={member.avatarPath}
+                        size={28}
+                        className={
+                          isActive
+                            ? "ring-2 ring-[#1d61e7] ring-offset-1 shadow-sm"
+                            : "ring-2 ring-white shadow-2xs"
+                        }
+                      />
+                    </button>
+                  );
+                })}
+                {assigneeMembers.length > 6 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveDropdown(activeDropdown === "assignee" ? null : "assignee")
+                    }
+                    title={`View all ${assigneeMembers.length} members`}
+                    className="relative flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-[10px] font-bold text-slate-600 ring-2 ring-white hover:bg-slate-200 transition cursor-pointer"
+                  >
+                    +{assigneeMembers.length - 6}
+                  </button>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => setActiveDropdown(activeDropdown === "assignee" ? null : "assignee")}
@@ -1098,25 +1208,42 @@ export default function Tasks() {
             </button>
 
             {activeDropdown === "assignee" && (
-              <div className="absolute left-0 top-9 z-30 w-48 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
-                <div className="space-y-1 max-h-60 overflow-y-auto">
-                  {availableAssignees.map(user => (
-                    <button
-                      key={user}
-                      type="button"
-                      onClick={() => {
-                        setSelectedAssignee(user === "All Assignees" ? "" : user);
-                        setActiveDropdown(null);
-                        setPage(1);
-                      }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs hover:bg-slate-50 text-slate-700 text-left cursor-pointer"
-                    >
-                      <span>{user}</span>
-                      {(user === "All Assignees" && !selectedAssignee) || selectedAssignee === user ? (
-                        <Check size={14} className="text-blue-600" />
-                      ) : null}
-                    </button>
-                  ))}
+              <div className="absolute left-0 top-9 z-30 w-56 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+                <div className="space-y-1 max-h-64 overflow-y-auto">
+                  {availableAssignees.map(user => {
+                    const member = assigneeMembers.find(m => m.name === user);
+                    return (
+                      <button
+                        key={user}
+                        type="button"
+                        onClick={() => {
+                          setSelectedAssignee(user === "All Assignees" ? "" : user);
+                          setActiveDropdown(null);
+                          setPage(1);
+                        }}
+                        className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-slate-50 text-slate-700 text-left cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-2 min-w-0">
+                          {member ? (
+                            <Avatar
+                              name={member.name}
+                              seed={member.id}
+                              src={member.avatarPath}
+                              size={20}
+                            />
+                          ) : (
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+                              <User size={11} />
+                            </span>
+                          )}
+                          <span className="truncate">{user}</span>
+                        </span>
+                        {(user === "All Assignees" && !selectedAssignee) || selectedAssignee === user ? (
+                          <Check size={14} className="shrink-0 text-blue-600" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -1268,7 +1395,7 @@ export default function Tasks() {
                 backendUsers.length > 0
                   ? backendUsers
                   : currentUser?.id && currentUserName
-                  ? [{ id: currentUser.id, name: currentUserName }]
+                  ? [{ id: currentUser.id, name: currentUserName, avatarPath: currentUser.avatarPath ?? null }]
                   : []
               }
               defaultAssigneeId={currentUser?.id}
@@ -1280,6 +1407,7 @@ export default function Tasks() {
               onCardClick={(task) => setDetailTask(task)}
               onMoveTask={(taskId, targetStatus) => void handleMoveTask(taskId, targetStatus)}
               onQuickCreate={handleQuickCreate}
+              onQuickReassign={(taskId, assignedToId) => handleQuickUpdate(taskId, { assignedToId })}
               onToggleComplete={(task) => void toggleComplete(task)}
               onEditTask={(task) => setEditingTask(task)}
               onAddUpdate={(task) => {
@@ -1478,18 +1606,29 @@ export default function Tasks() {
                     )}
 
                     <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-                      <span
-                        className={`rounded-md px-2 py-0.5 text-[10px] font-medium ${
-                          priorityStyles[task.priority] ?? priorityStyles.MEDIUM
-                        }`}
-                      >
-                        {priorityLabels[task.priority] ?? task.priority}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-medium ${
+                            priorityStyles[task.priority] ?? priorityStyles.MEDIUM
+                          }`}
+                        >
+                          {priorityLabels[task.priority] ?? task.priority}
+                        </span>
 
-                      <span className={`flex items-center gap-1.5 text-xs ${dueStyles(task)}`}>
-                        <CalendarClock size={13} className="shrink-0" />
-                        {dueLabel(task)}
-                      </span>
+                        <span className={`flex items-center gap-1 text-xs ${dueStyles(task)}`}>
+                          <CalendarClock size={12} className="shrink-0" />
+                          {dueLabel(task)}
+                        </span>
+                      </div>
+
+                      <Avatar
+                        name={task.assignedTo || "?"}
+                        seed={task.assignedToId ?? task.id}
+                        src={task.assignedToAvatar}
+                        size={26}
+                        title={`Assigned to ${task.assignedTo || "Unassigned"}`}
+                        className="ring-2 ring-white shadow-2xs"
+                      />
                     </div>
                   </div>
                 ))}
@@ -1519,7 +1658,7 @@ export default function Tasks() {
             backendUsers.length > 0
               ? backendUsers
               : currentUser?.id && currentUserName
-              ? [{ id: currentUser.id, name: currentUserName }]
+              ? [{ id: currentUser.id, name: currentUserName, avatarPath: currentUser.avatarPath ?? null }]
               : []
           }
           canEdit={canManageTasks}

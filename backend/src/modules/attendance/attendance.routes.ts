@@ -27,14 +27,29 @@ router.use(authenticateToken)
 const ATTENDANCE_READ_PERMISSIONS = [
   'attendance.view',
   'attendance.viewAll',
+  'attendance.tracking',
+  'attendance.monthly',
+  'attendance.report',
   'attendance.manage',
   'attendance.create',
   'attendance.edit',
   'attendance.delete',
 ]
 
-const ATTENDANCE_TEAM_TRACK_PERMISSIONS = [
+const ATTENDANCE_MONTHLY_PERMISSIONS = [
+  'attendance.monthly',
+  'attendance.manage',
+]
+
+const ATTENDANCE_TRACKING_PERMISSIONS = [
+  'attendance.tracking',
+  'attendance.manage',
+]
+
+const ATTENDANCE_REPORT_OR_VIEW_PERMISSIONS = [
+  'attendance.view',
   'attendance.viewAll',
+  'attendance.report',
   'attendance.manage',
   'attendance.create',
   'attendance.edit',
@@ -48,12 +63,12 @@ router.get(
 )
 router.get(
   '/monthly',
-  requireAnyPermission(...ATTENDANCE_READ_PERMISSIONS),
+  requireAnyPermission(...ATTENDANCE_MONTHLY_PERMISSIONS),
   getMonthlyAttendanceController,
 )
 router.get(
   '/tracking',
-  requireAnyPermission(...ATTENDANCE_TEAM_TRACK_PERMISSIONS),
+  requireAnyPermission(...ATTENDANCE_TRACKING_PERMISSIONS),
   getLiveAttendanceTrackingController,
 )
 router.get('/self/today', getSelfTodayController)
@@ -68,12 +83,12 @@ router.post(
 )
 router.get(
   '/:id',
-  requireAnyPermission(...ATTENDANCE_READ_PERMISSIONS),
+  requireAnyPermission(...ATTENDANCE_REPORT_OR_VIEW_PERMISSIONS),
   getAttendanceByIdController,
 )
 router.get(
   '/',
-  requireAnyPermission(...ATTENDANCE_READ_PERMISSIONS),
+  requireAnyPermission(...ATTENDANCE_REPORT_OR_VIEW_PERMISSIONS),
   listAttendanceController,
 )
 router.post('/', requireAnyPermission('attendance.manage', 'attendance.create'), createAttendanceController)

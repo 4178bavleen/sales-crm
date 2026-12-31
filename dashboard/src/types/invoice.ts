@@ -8,6 +8,12 @@ export type InvoiceStatus =
   | 'OVERDUE'
   | 'CANCELLED';
 
+export type InvoicePaymentStatus =
+  | 'UNPAID'
+  | 'PARTIALLY_PAID'
+  | 'PAID'
+  | 'OVERDUE';
+
 export type InvoiceTaxType = 'INTRA_STATE' | 'INTER_STATE' | 'EXEMPT';
 
 export interface InvoiceCurrency {
@@ -72,6 +78,7 @@ export interface Invoice {
   dealId?: number | null;
   createdById?: number | null;
   status: InvoiceStatus;
+  paymentStatus?: InvoicePaymentStatus;
   billingType?: InvoiceBillingType;
   recurrenceEnabled?: boolean;
   generateDaysBefore?: number | null;
@@ -174,6 +181,7 @@ export interface CreateInvoicePayload {
   issueDate: string;
   dueDate: string;
   status?: InvoiceStatus;
+  paymentStatus?: InvoicePaymentStatus;
   templateEdition?: InvoiceTemplateEdition;
   taxType?: InvoiceTaxType;
   currency?: string;
@@ -212,6 +220,7 @@ export interface InvoiceFilters {
   limit?: number;
   search?: string;
   status?: InvoiceStatus;
+  paymentStatus?: InvoicePaymentStatus;
   customerId?: number;
   dealId?: number;
   startDate?: string;
@@ -225,6 +234,7 @@ export interface InvoiceSummaryStats {
   totalPaid: number;
   totalOutstanding: number;
   statusCounts: Record<string, number>;
+  paymentStatusCounts?: Record<string, number>;
 }
 
 export interface InvoiceListResponse {
@@ -242,6 +252,7 @@ export interface InvoicePaymentLedgerInvoiceRef {
   id: number;
   invoiceNumber: string;
   status: InvoiceStatus;
+  paymentStatus?: InvoicePaymentStatus;
   currency: string;
   grandTotal: number | string;
   amountPaid: number | string;
@@ -303,6 +314,7 @@ export interface CustomerLedgerInvoiceNode {
   id: number;
   invoiceNumber: string;
   status: InvoiceStatus;
+  paymentStatus?: InvoicePaymentStatus;
   currency: string;
   taxType?: InvoiceTaxType;
   taxAmount?: number;

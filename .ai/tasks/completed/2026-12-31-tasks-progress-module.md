@@ -1,0 +1,22 @@
+# Completed Task — Tasks Progress Module
+
+- **Date**: 2026-12-31
+- **Summary**: Added the **Tasks Progress** module (`/tasks/progress`) under `Tasks` in the sidebar to give Admins and Managers an executive summary of team task progress, velocity, workload, overdue/urgent bottlenecks, and live task activity.
+- **Files Modified / Added**:
+  - `backend/prisma/seed/permission.seed.ts` (added `tasks.viewAll` permission and granted to `ADMIN` + `SALES_MANAGER`)
+  - `backend/src/modules/tasks/task.validation.ts` (added `parseTaskProgressQuery`)
+  - `backend/src/modules/tasks/task.service.ts` (added `ensureTaskPermissions()` and `getTaskProgressSummary()`)
+  - `backend/src/modules/tasks/task.controller.ts` (added `getTaskProgressController` and `tasks.viewAll` check in `canViewAllTasks`)
+  - `backend/src/modules/tasks/task.routes.ts` (mounted `GET /api/v1/tasks/progress` with `requirePermission('tasks.viewAll')` and invoked `ensureTaskPermissions()`)
+  - `dashboard/src/lib/endpoints.ts` (added `ENDPOINTS.tasks.progress`)
+  - `dashboard/src/types/taskProgress.ts` (added progress summary TypeScript types)
+  - `dashboard/src/pages/tasks/TaskTrackerSheet.tsx` (Excel-style spreadsheet grid with border-collapsed cells, row numbers, inline status dropdowns, flat/grouped views, and `.xlsx`/`.csv` exports)
+  - `dashboard/src/pages/tasks/TasksProgress.tsx` (Excel-workbook layout with tabular summary strip and `Tasks Sheet`, `Team Summary Sheet` with `Σ TOTAL` footer, and `Velocity & Activity` tabs)
+  - `dashboard/src/components/layout/Sidebar.tsx` (added `Tasks Progress` under `Tasks` and added `end` match for `/tasks`)
+  - `dashboard/src/App.tsx` (registered `/tasks/progress`, `/tasks-progress`, `/task-progress` routes)
+  - `dashboard/src/lib/search.ts` (added `Tasks Progress` to `SYSTEM_PAGES`)
+- **Verification**:
+  - `cd backend && npm run build`: exited 0 (`prisma generate` + `tsc`).
+  - `cd dashboard && npm run build`: exited 0 (`tsc -b && vite build`).
+  - `cd dashboard && npx oxlint src/pages/tasks/TasksProgress.tsx src/pages/tasks/TaskTrackerSheet.tsx src/types/taskProgress.ts src/components/layout/Sidebar.tsx src/App.tsx src/lib/endpoints.ts src/lib/search.ts`: exited 0 (0 warnings, 0 errors across 7 files).
+  - Full-repo `cd dashboard && npm run lint`: exited 1 due to pre-existing lint errors in unrelated files (132 warnings, 35 errors across 213 files).

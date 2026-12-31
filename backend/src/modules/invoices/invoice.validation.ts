@@ -12,6 +12,24 @@ export const invoiceItemSchema = z.object({
   taxPercent: z.number().min(0).max(100).default(18),
 })
 
+export const invoiceStatusEnum = z.enum([
+  'DRAFT',
+  'PENDING',
+  'ISSUED',
+  'SENT',
+  'PAID',
+  'PARTIALLY_PAID',
+  'OVERDUE',
+  'CANCELLED',
+])
+
+export const invoicePaymentStatusEnum = z.enum([
+  'UNPAID',
+  'PARTIALLY_PAID',
+  'PAID',
+  'OVERDUE',
+])
+
 const invoiceBaseSchema = z.object({
   customerId: z.number().int().positive('Customer is required'),
   dealId: z.number().int().positive().nullable().optional(),
@@ -19,9 +37,8 @@ const invoiceBaseSchema = z.object({
   invoiceNumber: z.string().trim().min(1).optional(),
   issueDate: z.string().or(z.date()).transform((val) => new Date(val)),
   dueDate: z.string().or(z.date()).transform((val) => new Date(val)),
-  status: z
-    .enum(['DRAFT', 'PENDING', 'ISSUED', 'SENT', 'PAID', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED'])
-    .optional(),
+  status: invoiceStatusEnum.optional(),
+  paymentStatus: invoicePaymentStatusEnum.optional(),
   templateEdition: z
     .enum(['MODERN_EXECUTIVE', 'CLASSIC_CORPORATE', 'MINIMALIST_CLEAN', 'VIBRANT_TECH'])
     .default('VIBRANT_TECH'),
@@ -61,9 +78,8 @@ export const listInvoicesSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(20),
   search: z.string().trim().optional(),
-  status: z
-    .enum(['DRAFT', 'PENDING', 'ISSUED', 'SENT', 'PAID', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED'])
-    .optional(),
+  status: invoiceStatusEnum.optional(),
+  paymentStatus: invoicePaymentStatusEnum.optional(),
   customerId: z.coerce.number().int().positive().optional(),
   dealId: z.coerce.number().int().positive().optional(),
   startDate: z.string().optional(),

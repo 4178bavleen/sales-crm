@@ -3,7 +3,12 @@ import { Prisma } from '../../generated/prisma/client.js'
 import { AppError } from '../../common/errors/AppErrors.js'
 import { logAudit } from '../audit/audit.service.js'
 import { createExpense } from '../expenses/expense.service.js'
-import { generateInvoicePdfBuffer, resolveOrderNotice } from './invoice.pdf.js'
+import {
+  generateInvoicePdfBuffer,
+  generateCustomerReportPdfBuffer,
+  generateGstReportPdfBuffer,
+  resolveOrderNotice,
+} from './invoice.pdf.js'
 export { resolveOrderNotice }
 import nodemailer from 'nodemailer'
 import type {
@@ -56,6 +61,59 @@ function resolveEnabledCurrencyCodes(rawCodes?: string[] | null): string[] {
 
 function resolveDefaultCurrency(enabledCodes: string[]): string {
   return enabledCodes.includes('INR') ? 'INR' : enabledCodes[0] || 'INR'
+}
+
+type CompanyInvoiceStatus = 'DRAFT' | 'ISSUED' | 'SENT' | 'CANCELLED'
+type InvoicePaymentStatusValue = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'OVERDUE'
+
+function getUtcTodayDate(): Date {
+  const now = new Date()
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0))
+}
+
+function normalizeCompanyInvoiceStatus(
+  rawStatus?: string | null,
+  fallback: CompanyInvoiceStatus = 'DRAFT',
+  hasBeenSent = false
+): CompanyInvoiceStatus {
+  const s = (rawStatus || '').trim().toUpperCase()
+  if (s === 'DRAFT' || s === 'ISSUED' || s === 'SENT' || s === 'CANCELLED') {
+    return s
+  }
+  if (s === 'PAID' || s === 'PARTIALLY_PAID' || s === 'OVERDUE' || s === 'PENDING') {
+    return hasBeenSent ? 'SENT' : 'ISSUED'
+  }
+  return fallback
+}
+
+function resolveInvoicePaymentStatus(params: {
+  amountPaid: number
+  amountDue: number
+  dueDate: Date
+  companyStatus: string
+  requestedPaymentStatus?: string | null
+  existingPaymentStatus?: string | null
+}): InvoicePaymentStatusValue {
+  const { amountPaid, amountDue, dueDate, companyStatus, requestedPaymentStatus, existingPaymentStatus } = params
+  if (amountDue <= 0 && amountPaid > 0) return 'PAID'
+  if (amountPaid > 0 && amountDue > 0) return 'PARTIALLY_PAID'
+
+  const requested = (requestedPaymentStatus || '').trim().toUpperCase()
+  if (requested === 'PAID' || requested === 'PARTIALLY_PAID' || requested === 'OVERDUE' || requested === 'UNPAID') {
+    return requested
+  }
+
+  const existing = (existingPaymentStatus || '').trim().toUpperCase()
+  if (existing === 'PAID' || existing === 'PARTIALLY_PAID') {
+    return existing
+  }
+
+  const today = getUtcTodayDate()
+  const dueDay = new Date(Date.UTC(dueDate.getUTCFullYear(), dueDate.getUTCMonth(), dueDate.getUTCDate(), 0, 0, 0, 0))
+  if (amountDue > 0 && dueDay < today && companyStatus !== 'DRAFT' && companyStatus !== 'CANCELLED') {
+    return 'OVERDUE'
+  }
+  return 'UNPAID'
 }
 
 function formatInvoiceCurrency(amount: number, currencyCode?: string | null): string {
@@ -620,7 +678,18 @@ export async function createInvoice(input: CreateInvoiceInput, userId: number) {
     input.totalDiscount
   )
 
-  const amountDue = grandTotal
+  const companyStatus = normalizeCompanyInvoiceStatus(input.status, 'DRAFT')
+  const requestedPaid = input.paymentStatus === 'PAID' || input.status === 'PAID'
+  const resolvedAmountPaid = requestedPaid ? grandTotal : new Prisma.Decimal(0)
+  const resolvedAmountDue = requestedPaid ? new Prisma.Decimal(0) : grandTotal
+  const initialPaymentStatus = resolveInvoicePaymentStatus({
+    amountPaid: Number(resolvedAmountPaid),
+    amountDue: Number(resolvedAmountDue),
+    dueDate: input.dueDate,
+    companyStatus,
+    requestedPaymentStatus: requestedPaid ? 'PAID' : input.paymentStatus,
+  })
+
   const enabledCodes = resolveEnabledCurrencyCodes(settings.enabledCurrencies)
   const resolvedCurrency = input.currency ? input.currency.trim().toUpperCase() : resolveDefaultCurrency(enabledCodes)
   if (!enabledCodes.includes(resolvedCurrency)) {
@@ -643,7 +712,8 @@ export async function createInvoice(input: CreateInvoiceInput, userId: number) {
         customerId: input.customerId,
         dealId: input.dealId || null,
         createdById: userId,
-        ...(input.status ? { status: input.status } : {}),
+        status: companyStatus,
+        paymentStatus: initialPaymentStatus,
         billingType: recurrence.billingType,
         recurrenceEnabled: recurrence.recurrenceEnabled,
         generateDaysBefore: recurrence.generateDaysBefore,
@@ -659,8 +729,8 @@ export async function createInvoice(input: CreateInvoiceInput, userId: number) {
         totalDiscount,
         taxAmount,
         grandTotal,
-        amountPaid: new Prisma.Decimal(0),
-        amountDue,
+        amountPaid: resolvedAmountPaid,
+        amountDue: resolvedAmountDue,
 
         notes:
           input.notes !== undefined && input.notes !== null && input.notes.trim() !== ''
@@ -697,7 +767,8 @@ export async function createInvoice(input: CreateInvoiceInput, userId: number) {
           customerId: input.customerId,
           dealId: input.dealId || null,
           createdById: userId,
-          ...(input.status ? { status: input.status } : {}),
+          status: companyStatus,
+          paymentStatus: initialPaymentStatus,
           billingType: recurrence.billingType,
           recurrenceEnabled: recurrence.recurrenceEnabled,
           generateDaysBefore: recurrence.generateDaysBefore,
@@ -713,8 +784,8 @@ export async function createInvoice(input: CreateInvoiceInput, userId: number) {
           totalDiscount,
           taxAmount,
           grandTotal,
-          amountPaid: new Prisma.Decimal(0),
-          amountDue,
+          amountPaid: resolvedAmountPaid,
+          amountDue: resolvedAmountDue,
 
           notes:
           input.notes !== undefined && input.notes !== null && input.notes.trim() !== ''
@@ -766,7 +837,8 @@ export async function updateInvoice(id: number, input: UpdateInvoiceInput, userI
     throw new InvoiceServiceError('Invoice not found or has been deleted', 404)
   }
 
-  const hasPayments = (existing.payments && existing.payments.length > 0) || Number(existing.amountPaid) > 0
+  const hasRecordedPayments = Boolean(existing.payments && existing.payments.length > 0)
+  const hasPayments = hasRecordedPayments || Number(existing.amountPaid) > 0
   if (input.currency && input.currency !== existing.currency) {
     if (hasPayments) {
       throw new InvoiceServiceError('Cannot change currency on an invoice that has recorded or partial payments', 400)
@@ -840,15 +912,36 @@ export async function updateInvoice(id: number, input: UpdateInvoiceInput, userI
     grandTotal = calc.grandTotal
   }
 
-  const amountPaid = Number(existing.amountPaid)
-  const amountDue = Math.max(0, Number((Number(grandTotal) - amountPaid).toFixed(2)))
+  const hasBeenSent = Boolean(existing.emailSentAt || existing.whatsappSentAt)
 
-  let newStatus = input.status || existing.status
-  if (amountDue <= 0 && amountPaid > 0) {
-    newStatus = 'PAID'
-  } else if (amountPaid > 0 && amountDue > 0) {
-    newStatus = 'PARTIALLY_PAID'
+  const newStatus = input.status
+    ? normalizeCompanyInvoiceStatus(input.status, normalizeCompanyInvoiceStatus(existing.status, 'ISSUED', hasBeenSent), hasBeenSent)
+    : normalizeCompanyInvoiceStatus(existing.status, 'ISSUED', hasBeenSent)
+  const nextDueDate = (input.dueDate as Date | undefined) ?? existing.dueDate
+
+  let nextAmountPaid = Number(existing.amountPaid)
+  let nextAmountDue = Math.max(0, Number((Number(grandTotal) - nextAmountPaid).toFixed(2)))
+  if (!hasRecordedPayments) {
+    if (input.paymentStatus === 'PAID') {
+      nextAmountPaid = Number(grandTotal)
+      nextAmountDue = 0
+    } else if (input.paymentStatus !== undefined) {
+      nextAmountPaid = 0
+      nextAmountDue = Number(grandTotal)
+    } else if (existing.paymentStatus === 'PAID') {
+      nextAmountPaid = Number(grandTotal)
+      nextAmountDue = 0
+    }
   }
+
+  const newPaymentStatus = resolveInvoicePaymentStatus({
+    amountPaid: nextAmountPaid,
+    amountDue: nextAmountDue,
+    dueDate: nextDueDate,
+    companyStatus: newStatus,
+    requestedPaymentStatus: !hasRecordedPayments ? input.paymentStatus : undefined,
+    existingPaymentStatus: existing.paymentStatus,
+  })
 
   const recurrence = resolveRecurrence({
     billingType: (input.billingType as any) ?? (existing as any).billingType,
@@ -881,6 +974,7 @@ export async function updateInvoice(id: number, input: UpdateInvoiceInput, userI
         ...(input.issueDate ? { issueDate: input.issueDate } : {}),
         ...(input.dueDate ? { dueDate: input.dueDate } : {}),
         status: newStatus,
+        paymentStatus: newPaymentStatus,
         billingType: recurrence.billingType,
         recurrenceEnabled: recurrence.recurrenceEnabled,
         generateDaysBefore: recurrence.generateDaysBefore,
@@ -896,7 +990,8 @@ export async function updateInvoice(id: number, input: UpdateInvoiceInput, userI
         totalDiscount: new Prisma.Decimal(totalDiscount),
         taxAmount,
         grandTotal,
-        amountDue: new Prisma.Decimal(amountDue),
+        amountPaid: new Prisma.Decimal(nextAmountPaid),
+        amountDue: new Prisma.Decimal(nextAmountDue),
       },
       include: {
         customer: {
@@ -931,45 +1026,79 @@ export async function listInvoices(input: ListInvoicesInput) {
   const page = Math.max(1, input.page || 1)
   const limit = Math.min(100, Math.max(1, input.limit || 20))
   const skip = (page - 1) * limit
+  const todayDate = getUtcTodayDate()
 
-  const where: any = { deletedAt: null }
+  const andClauses: Prisma.InvoiceWhereInput[] = [{ deletedAt: null }]
 
   if (input.status) {
-    where.status = input.status
+    andClauses.push({ status: input.status })
+  }
+
+  if (input.paymentStatus) {
+    if (input.paymentStatus === 'OVERDUE') {
+      andClauses.push({
+        OR: [
+          { paymentStatus: 'OVERDUE' },
+          {
+            paymentStatus: 'UNPAID',
+            dueDate: { lt: todayDate },
+            amountDue: { gt: 0 },
+            status: { notIn: ['DRAFT', 'CANCELLED'] },
+          },
+        ],
+      })
+    } else if (input.paymentStatus === 'UNPAID') {
+      andClauses.push({
+        paymentStatus: 'UNPAID',
+        OR: [
+          { dueDate: { gte: todayDate } },
+          { status: { in: ['DRAFT', 'CANCELLED'] } },
+          { amountDue: { lte: 0 } },
+        ],
+      })
+    } else {
+      andClauses.push({ paymentStatus: input.paymentStatus })
+    }
   }
 
   if (input.customerId) {
-    where.customerId = input.customerId
+    andClauses.push({ customerId: input.customerId })
   }
 
   if (input.dealId) {
-    where.dealId = input.dealId
+    andClauses.push({ dealId: input.dealId })
   }
 
   if (input.search) {
     const q = input.search.trim()
-    where.OR = [
-      { invoiceNumber: { contains: q, mode: 'insensitive' } },
-      { customer: { company: { name: { contains: q, mode: 'insensitive' } } } },
-      { customer: { primaryContact: { fullName: { contains: q, mode: 'insensitive' } } } },
-      { notes: { contains: q, mode: 'insensitive' } },
-    ]
+    andClauses.push({
+      OR: [
+        { invoiceNumber: { contains: q, mode: 'insensitive' } },
+        { customer: { company: { name: { contains: q, mode: 'insensitive' } } } },
+        { customer: { primaryContact: { fullName: { contains: q, mode: 'insensitive' } } } },
+        { notes: { contains: q, mode: 'insensitive' } },
+      ],
+    })
   }
 
   if (input.startDate || input.endDate) {
-    where.issueDate = {}
+    const issueDateFilter: Prisma.DateTimeFilter = {}
     if (input.startDate) {
-      where.issueDate.gte = new Date(input.startDate)
+      issueDateFilter.gte = new Date(input.startDate)
     }
     if (input.endDate) {
-      where.issueDate.lte = new Date(input.endDate)
+      issueDateFilter.lte = new Date(input.endDate)
     }
+    andClauses.push({ issueDate: issueDateFilter })
   }
+
+  const where: Prisma.InvoiceWhereInput =
+    andClauses.length === 1 ? andClauses[0] : { AND: andClauses }
 
   const orderBy: any = {}
   orderBy[input.sortBy || 'createdAt'] = input.sortOrder || 'desc'
 
-  const [invoices, total] = await Promise.all([
+  const [rawInvoices, total] = await Promise.all([
     prisma.invoice.findMany({
       where,
       skip,
@@ -996,41 +1125,77 @@ export async function listInvoices(input: ListInvoicesInput) {
     prisma.invoice.count({ where }),
   ])
 
-  // Summary aggregation (exclude CANCELLED invoices from financial totals)
-  const summaryAggregations = await prisma.invoice.groupBy({
-    by: ['status'],
-    where: {
-      deletedAt: null,
-      status: { not: 'CANCELLED' },
-    },
-    _sum: {
-      grandTotal: true,
-      amountPaid: true,
-      amountDue: true,
-    },
-    _count: {
-      id: true,
-    },
-  })
+  const invoices = rawInvoices.map((inv) => ({
+    ...inv,
+    paymentStatus: resolveInvoicePaymentStatus({
+      amountPaid: Number(inv.amountPaid || 0),
+      amountDue: Number(inv.amountDue || 0),
+      dueDate: inv.dueDate,
+      companyStatus: inv.status,
+      existingPaymentStatus: inv.paymentStatus,
+    }),
+  }))
 
-  // Get total count per status including CANCELLED for status badge tallies
-  const allStatusCounts = await prisma.invoice.groupBy({
-    by: ['status'],
-    where: { deletedAt: null },
-    _count: {
-      id: true,
-    },
-  })
+  // Summary aggregation (exclude CANCELLED invoices from financial totals)
+  const [summaryAggregations, allStatusCounts, paymentSummaryRows] = await Promise.all([
+    prisma.invoice.groupBy({
+      by: ['status'],
+      where: {
+        deletedAt: null,
+        status: { not: 'CANCELLED' },
+      },
+      _sum: {
+        grandTotal: true,
+        amountPaid: true,
+        amountDue: true,
+      },
+      _count: {
+        id: true,
+      },
+    }),
+    prisma.invoice.groupBy({
+      by: ['status'],
+      where: { deletedAt: null },
+      _count: {
+        id: true,
+      },
+    }),
+    prisma.invoice.findMany({
+      where: {
+        deletedAt: null,
+        status: { not: 'CANCELLED' },
+      },
+      select: {
+        status: true,
+        paymentStatus: true,
+        amountPaid: true,
+        amountDue: true,
+        dueDate: true,
+      },
+    }),
+  ])
 
   const summary = {
     totalInvoiced: 0,
     totalPaid: 0,
     totalOutstanding: 0,
     statusCounts: {} as Record<string, number>,
+    paymentStatusCounts: {} as Record<string, number>,
   }
 
   allStatusCounts.forEach((item) => {
     summary.statusCounts[item.status] = item._count.id
+  })
+
+  paymentSummaryRows.forEach((item) => {
+    const ps = resolveInvoicePaymentStatus({
+      amountPaid: Number(item.amountPaid || 0),
+      amountDue: Number(item.amountDue || 0),
+      dueDate: item.dueDate,
+      companyStatus: item.status,
+      existingPaymentStatus: item.paymentStatus,
+    })
+    summary.paymentStatusCounts[ps] = (summary.paymentStatusCounts[ps] || 0) + 1
   })
 
   summaryAggregations.forEach((item) => {
@@ -1083,7 +1248,16 @@ export async function getInvoiceById(id: number) {
     throw new InvoiceServiceError('Invoice not found', 404)
   }
 
-  return invoice
+  return {
+    ...invoice,
+    paymentStatus: resolveInvoicePaymentStatus({
+      amountPaid: Number(invoice.amountPaid || 0),
+      amountDue: Number(invoice.amountDue || 0),
+      dueDate: invoice.dueDate,
+      companyStatus: invoice.status,
+      existingPaymentStatus: invoice.paymentStatus,
+    }),
+  }
 }
 
 /**
@@ -1147,7 +1321,7 @@ export async function recordInvoicePayment(invoiceId: number, input: RecordPayme
     throw new InvoiceServiceError('Cannot record payment for a cancelled invoice', 400)
   }
 
-  if (invoice.status === 'PAID') {
+  if (invoice.paymentStatus === 'PAID' || Number(invoice.amountDue) <= 0) {
     throw new InvoiceServiceError('Invoice is already fully paid', 400)
   }
 
@@ -1162,7 +1336,8 @@ export async function recordInvoicePayment(invoiceId: number, input: RecordPayme
   const currentAmountPaid = Number(invoice.amountPaid)
   const newAmountPaid = Number((currentAmountPaid + input.amount).toFixed(2))
   const newAmountDue = Math.max(0, Number((Number(invoice.grandTotal) - newAmountPaid).toFixed(2)))
-  const newStatus = newAmountDue <= 0 ? 'PAID' : 'PARTIALLY_PAID'
+  const newPaymentStatus: InvoicePaymentStatusValue =
+    newAmountDue <= 0 ? 'PAID' : 'PARTIALLY_PAID'
 
   let financialTransactionId: number | null = null
 
@@ -1210,7 +1385,7 @@ export async function recordInvoicePayment(invoiceId: number, input: RecordPayme
       data: {
         amountPaid: new Prisma.Decimal(newAmountPaid),
         amountDue: new Prisma.Decimal(newAmountDue),
-        status: newStatus,
+        paymentStatus: newPaymentStatus,
       },
     })
 
@@ -1226,7 +1401,7 @@ export async function recordInvoicePayment(invoiceId: number, input: RecordPayme
       payment,
       newAmountPaid,
       newAmountDue,
-      newStatus,
+      newPaymentStatus,
     },
   })
 
@@ -1299,6 +1474,7 @@ export async function listInvoicePayments(input: ListInvoicePaymentsInput) {
             id: true,
             invoiceNumber: true,
             status: true,
+            paymentStatus: true,
             currency: true,
             grandTotal: true,
             amountPaid: true,
@@ -1335,7 +1511,8 @@ export async function listInvoicePayments(input: ListInvoicePaymentsInput) {
     prisma.invoice.findMany({
       where: {
         deletedAt: null,
-        status: { notIn: ['CANCELLED', 'PAID'] },
+        status: { not: 'CANCELLED' },
+        paymentStatus: { not: 'PAID' },
         amountDue: { gt: 0 },
       },
       orderBy: [{ dueDate: 'asc' }, { id: 'desc' }],
@@ -1343,6 +1520,7 @@ export async function listInvoicePayments(input: ListInvoicePaymentsInput) {
         id: true,
         invoiceNumber: true,
         status: true,
+        paymentStatus: true,
         currency: true,
         grandTotal: true,
         amountPaid: true,
@@ -1369,6 +1547,7 @@ export async function listInvoicePayments(input: ListInvoicePaymentsInput) {
         id: true,
         invoiceNumber: true,
         status: true,
+        paymentStatus: true,
         currency: true,
         taxType: true,
         taxAmount: true,
@@ -1447,6 +1626,7 @@ export async function listInvoicePayments(input: ListInvoicePaymentsInput) {
         id: number
         invoiceNumber: string
         status: string
+        paymentStatus: string
         currency: string
         taxType: string
         taxAmount: number
@@ -1580,6 +1760,13 @@ export async function listInvoicePayments(input: ListInvoicePaymentsInput) {
       id: inv.id,
       invoiceNumber: inv.invoiceNumber,
       status: inv.status,
+      paymentStatus: resolveInvoicePaymentStatus({
+        amountPaid,
+        amountDue,
+        dueDate: inv.dueDate,
+        companyStatus: inv.status,
+        existingPaymentStatus: inv.paymentStatus,
+      }),
       currency: inv.currency || 'INR',
       taxType: inv.taxType,
       taxAmount: Number(inv.taxAmount || 0),
@@ -1688,23 +1875,19 @@ export async function deleteInvoicePayment(paymentId: number, userId: number) {
     const newAmountPaid = Math.round(Number(remainingAgg._sum.amount || 0) * 100) / 100
     const newAmountDue = Math.max(0, Math.round((grandTotal - newAmountPaid) * 100) / 100)
 
-    const now = new Date()
-    const todayDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0))
-    const newStatus =
-      newAmountDue <= 0
-        ? 'PAID'
-        : newAmountPaid > 0
-        ? 'PARTIALLY_PAID'
-        : existing.invoice.dueDate < todayDate
-        ? 'OVERDUE'
-        : 'ISSUED'
+    const newPaymentStatus = resolveInvoicePaymentStatus({
+      amountPaid: newAmountPaid,
+      amountDue: newAmountDue,
+      dueDate: existing.invoice.dueDate,
+      companyStatus: existing.invoice.status,
+    })
 
     await tx.invoice.update({
       where: { id: existing.invoiceId },
       data: {
         amountPaid: new Prisma.Decimal(newAmountPaid),
         amountDue: new Prisma.Decimal(newAmountDue),
-        status: newStatus,
+        paymentStatus: newPaymentStatus,
       },
     })
 
@@ -1715,7 +1898,7 @@ export async function deleteInvoicePayment(paymentId: number, userId: number) {
       })
     }
 
-    return { paymentId, invoiceId: existing.invoiceId, newAmountPaid, newAmountDue, newStatus }
+    return { paymentId, invoiceId: existing.invoiceId, newAmountPaid, newAmountDue, newPaymentStatus }
   })
 
   void logAudit({
@@ -1816,6 +1999,7 @@ export async function generateInvoicePdf(invoiceId: number) {
     issueDate: invoice.issueDate,
     dueDate: invoice.dueDate,
     status: invoice.status,
+    paymentStatus: invoice.paymentStatus,
     templateEdition: invoice.templateEdition,
     taxType: invoice.taxType,
     currency: invoice.currency,
@@ -1875,6 +2059,379 @@ export async function generateInvoicePdf(invoiceId: number) {
   return {
     buffer,
     filename: `Invoice-${invoice.invoiceNumber.replace(/[/\\]+/g, '-')}.pdf`,
+  }
+}
+
+/**
+ * Generates a tabular Customer Report PDF buffer
+ */
+export async function generateCustomerReportPdf(filters: {
+  search?: string
+  status?: 'ALL' | 'OPEN' | 'OVERDUE' | 'SETTLED'
+}) {
+  const [ledgerData, settings] = await Promise.all([
+    listInvoicePayments({ page: 1, limit: 1, sortOrder: 'desc' }),
+    getInvoiceSettings(),
+  ])
+
+  const q = (filters.search || '').trim().toLowerCase()
+  const statusFilter = filters.status || 'ALL'
+
+  const filtered = (ledgerData.customerLedgers || []).filter((l) => {
+    if (statusFilter === 'OPEN' && l.totalDue <= 0) return false
+    if (statusFilter === 'OVERDUE' && !l.hasOverdue) return false
+    if (statusFilter === 'SETTLED' && l.totalDue > 0) return false
+    if (!q) return true
+    return (
+      l.companyName.toLowerCase().includes(q) ||
+      (l.contactName && l.contactName.toLowerCase().includes(q)) ||
+      (l.contactEmail && l.contactEmail.toLowerCase().includes(q)) ||
+      l.invoices.some(
+        (inv) =>
+          inv.invoiceNumber.toLowerCase().includes(q) ||
+          inv.payments.some((p) => p.reference?.toLowerCase().includes(q))
+      )
+    )
+  })
+
+  const filterParts: string[] = []
+  if (statusFilter !== 'ALL') filterParts.push(`Status: ${statusFilter}`)
+  if (q) filterParts.push(`Search: "${filters.search?.trim()}"`)
+
+  const todayStr = new Date().toISOString().slice(0, 10)
+  const buffer = await generateCustomerReportPdfBuffer({
+    companyName: settings.companyName,
+    generatedAt: new Date().toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }),
+    filterLabel: filterParts.length > 0 ? filterParts.join(' • ') : 'All Customer Accounts',
+    summary: {
+      totalCollected: ledgerData.summary.totalCollected,
+      collectedThisMonth: ledgerData.summary.collectedThisMonth,
+      totalOutstanding: ledgerData.summary.totalOutstanding,
+      overdueAmount: ledgerData.summary.overdueAmount,
+    },
+    rows: filtered.map((l) => ({
+      companyName: l.companyName,
+      contactLine: [l.contactName, l.contactEmail].filter(Boolean).join(' • ') || null,
+      currency: l.currency,
+      invoiceCount: l.invoiceCount,
+      paymentCount: l.paymentCount,
+      totalBilled: l.totalBilled,
+      totalPaid: l.totalPaid,
+      totalDue: l.totalDue,
+      status: l.status as 'SETTLED' | 'PARTIAL' | 'DUE' | 'OVERDUE',
+    })),
+  })
+
+  return {
+    buffer,
+    filename: `Customer-Report-${todayStr}.pdf`,
+  }
+}
+
+const STANDARD_GST_SLABS = [0, 5, 12, 18, 28]
+const GST_SLAB_SHORT: Record<number, string> = {
+  0: '0% Exempt',
+  5: '5% GST',
+  12: '12% GST',
+  18: '18% GST',
+  28: '28% GST',
+}
+const GST_TAX_MODE_SHORT: Record<string, string> = {
+  INTRA_STATE: 'Intra-State',
+  INTER_STATE: 'Inter-State',
+  EXEMPT: 'Exempt',
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100
+}
+
+/**
+ * Generates a tabular Manage GST Report PDF buffer
+ */
+export async function generateGstReportPdf(filters: {
+  currency?: string
+  slab?: number | 'ALL'
+  search?: string
+}) {
+  const [ledgerData, settings] = await Promise.all([
+    listInvoicePayments({ page: 1, limit: 1, sortOrder: 'desc' }),
+    getInvoiceSettings(),
+  ])
+
+  const customerLedgers = ledgerData.customerLedgers || []
+  const currencySet = new Set<string>()
+  for (const l of customerLedgers) {
+    for (const inv of l.invoices) {
+      if (inv.currency) currencySet.add(inv.currency)
+    }
+  }
+  const availableCurrencies = Array.from(currencySet).sort((a, b) => {
+    if (a === 'INR') return -1
+    if (b === 'INR') return 1
+    return a.localeCompare(b)
+  })
+  const requestedCurr = filters.currency?.trim().toUpperCase()
+  const activeCurrency =
+    requestedCurr && availableCurrencies.includes(requestedCurr)
+      ? requestedCurr
+      : availableCurrencies.includes('INR')
+      ? 'INR'
+      : availableCurrencies[0] || 'INR'
+
+  interface SlabInvEntry {
+    invoiceId: number
+    invoiceNumber: string
+    companyName: string
+    issueDate: string
+    taxType: string
+    slabRates: number[]
+    taxableAmount: number
+    cgst: number
+    sgst: number
+    igst: number
+    totalTax: number
+    collectedTax: number
+    totalAmount: number
+  }
+
+  const slabMap = new Map<
+    number,
+    {
+      rate: number
+      invoiceIds: Set<number>
+      taxableAmount: number
+      cgst: number
+      sgst: number
+      igst: number
+      totalTax: number
+      collectedTax: number
+      totalAmount: number
+      invoices: SlabInvEntry[]
+    }
+  >()
+
+  for (const stdRate of STANDARD_GST_SLABS) {
+    slabMap.set(stdRate, {
+      rate: stdRate,
+      invoiceIds: new Set<number>(),
+      taxableAmount: 0,
+      cgst: 0,
+      sgst: 0,
+      igst: 0,
+      totalTax: 0,
+      collectedTax: 0,
+      totalAmount: 0,
+      invoices: [],
+    })
+  }
+
+  const allInvoices: SlabInvEntry[] = []
+
+  for (const ledger of customerLedgers) {
+    for (const inv of ledger.invoices) {
+      if ((inv.currency || 'INR') !== activeCurrency) continue
+
+      const invTotal = Number(inv.grandTotal || 0)
+      const paidRatio =
+        invTotal > 0 ? Math.min(1, Math.max(0, Number(inv.amountPaid || 0) / invTotal)) : 0
+
+      let invTaxable = 0
+      let invCgst = 0
+      let invSgst = 0
+      let invIgst = 0
+      let invTax = 0
+      const invRates = new Set<number>()
+      const issueDateStr =
+        inv.issueDate instanceof Date ? inv.issueDate.toISOString() : String(inv.issueDate || '')
+
+      for (const slab of inv.taxBreakdown || []) {
+        const r = Number(slab.rate || 0)
+        const slabCollectedTax = slab.taxAmount * paidRatio
+
+        invRates.add(r)
+        invTaxable += slab.taxableAmount
+        invCgst += slab.cgst
+        invSgst += slab.sgst
+        invIgst += slab.igst
+        invTax += slab.taxAmount
+
+        const entry = slabMap.get(r) ?? {
+          rate: r,
+          invoiceIds: new Set<number>(),
+          taxableAmount: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalTax: 0,
+          collectedTax: 0,
+          totalAmount: 0,
+          invoices: [],
+        }
+        entry.invoiceIds.add(inv.id)
+        entry.taxableAmount += slab.taxableAmount
+        entry.cgst += slab.cgst
+        entry.sgst += slab.sgst
+        entry.igst += slab.igst
+        entry.totalTax += slab.taxAmount
+        entry.collectedTax += slabCollectedTax
+        entry.totalAmount += slab.totalAmount
+        entry.invoices.push({
+          invoiceId: inv.id,
+          invoiceNumber: inv.invoiceNumber,
+          companyName: ledger.companyName,
+          issueDate: issueDateStr,
+          taxType: inv.taxType ?? 'INTRA_STATE',
+          slabRates: [r],
+          taxableAmount: round2(slab.taxableAmount),
+          cgst: round2(slab.cgst),
+          sgst: round2(slab.sgst),
+          igst: round2(slab.igst),
+          totalTax: round2(slab.taxAmount),
+          collectedTax: round2(slabCollectedTax),
+          totalAmount: round2(slab.totalAmount),
+        })
+        slabMap.set(r, entry)
+      }
+
+      allInvoices.push({
+        invoiceId: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        companyName: ledger.companyName,
+        issueDate: issueDateStr,
+        taxType: inv.taxType ?? 'INTRA_STATE',
+        slabRates: Array.from(invRates).sort((a, b) => a - b),
+        taxableAmount: round2(invTaxable),
+        cgst: round2(invCgst),
+        sgst: round2(invSgst),
+        igst: round2(invIgst),
+        totalTax: round2(invTax),
+        collectedTax: round2(invTax * paidRatio),
+        totalAmount: round2(invTotal),
+      })
+    }
+  }
+
+  allInvoices.sort((a, b) => b.issueDate.localeCompare(a.issueDate) || b.invoiceId - a.invoiceId)
+
+  const slabs = Array.from(slabMap.values())
+    .sort((a, b) => a.rate - b.rate)
+    .map((s) => ({
+      rate: s.rate,
+      label: GST_SLAB_SHORT[s.rate] ?? `${s.rate}% GST`,
+      invoiceCount: s.invoiceIds.size,
+      taxableAmount: round2(s.taxableAmount),
+      cgst: round2(s.cgst),
+      sgst: round2(s.sgst),
+      igst: round2(s.igst),
+      totalTax: round2(s.totalTax),
+      collectedTax: round2(s.collectedTax),
+      totalAmount: round2(s.totalAmount),
+      invoices: [...s.invoices].sort(
+        (a, b) => b.issueDate.localeCompare(a.issueDate) || b.invoiceId - a.invoiceId
+      ),
+    }))
+
+  const totals = slabs.reduce(
+    (acc, r) => ({
+      taxableAmount: round2(acc.taxableAmount + r.taxableAmount),
+      cgst: round2(acc.cgst + r.cgst),
+      sgst: round2(acc.sgst + r.sgst),
+      igst: round2(acc.igst + r.igst),
+      totalTax: round2(acc.totalTax + r.totalTax),
+      collectedTax: round2(acc.collectedTax + r.collectedTax),
+      totalAmount: round2(acc.totalAmount + r.totalAmount),
+    }),
+    {
+      taxableAmount: 0,
+      cgst: 0,
+      sgst: 0,
+      igst: 0,
+      totalTax: 0,
+      collectedTax: 0,
+      totalAmount: 0,
+    }
+  )
+
+  const activeSlab =
+    typeof filters.slab === 'number'
+      ? slabs.find((s) => s.rate === filters.slab) ?? null
+      : null
+
+  const baseInvoices = activeSlab ? activeSlab.invoices : allInvoices
+  const q = (filters.search || '').trim().toLowerCase()
+  const visibleInvoices = q
+    ? baseInvoices.filter(
+        (inv) =>
+          inv.invoiceNumber.toLowerCase().includes(q) ||
+          inv.companyName.toLowerCase().includes(q)
+      )
+    : baseInvoices
+
+  const invoiceTotals = visibleInvoices.reduce(
+    (acc, inv) => ({
+      taxableAmount: round2(acc.taxableAmount + inv.taxableAmount),
+      totalTax: round2(acc.totalTax + inv.totalTax),
+      collectedTax: round2(acc.collectedTax + inv.collectedTax),
+      totalAmount: round2(acc.totalAmount + inv.totalAmount),
+    }),
+    { taxableAmount: 0, totalTax: 0, collectedTax: 0, totalAmount: 0 }
+  )
+
+  const filterParts: string[] = []
+  if (activeSlab) filterParts.push(`Slab: ${activeSlab.label}`)
+  if (q) filterParts.push(`Search: "${filters.search?.trim()}"`)
+
+  const todayStr = new Date().toISOString().slice(0, 10)
+  const buffer = await generateGstReportPdfBuffer({
+    companyName: settings.companyName,
+    generatedAt: new Date().toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }),
+    currency: activeCurrency,
+    filterLabel: filterParts.length > 0 ? filterParts.join(' • ') : 'All GST Slabs',
+    summary: {
+      ...totals,
+      pendingTax: Math.max(0, round2(totals.totalTax - totals.collectedTax)),
+      totalInvoiceCount: allInvoices.length,
+    },
+    slabs: slabs.map((s) => ({
+      label: s.label,
+      invoiceCount: s.invoiceCount,
+      taxableAmount: s.taxableAmount,
+      cgst: s.cgst,
+      sgst: s.sgst,
+      igst: s.igst,
+      totalTax: s.totalTax,
+      collectedTax: s.collectedTax,
+      totalAmount: s.totalAmount,
+    })),
+    invoices: visibleInvoices.map((inv) => ({
+      invoiceNumber: inv.invoiceNumber,
+      companyName: inv.companyName,
+      issueDate: inv.issueDate,
+      taxModeLabel: GST_TAX_MODE_SHORT[inv.taxType] ?? inv.taxType,
+      slabLabel: inv.slabRates.map((r) => `${r}%`).join(', '),
+      taxableAmount: inv.taxableAmount,
+      cgst: inv.cgst,
+      sgst: inv.sgst,
+      igst: inv.igst,
+      totalTax: inv.totalTax,
+      collectedTax: inv.collectedTax,
+      totalAmount: inv.totalAmount,
+    })),
+    invoiceTotals,
+  })
+
+  return {
+    buffer,
+    filename: `Manage-GST-Report-${activeCurrency}-${todayStr}.pdf`,
   }
 }
 
@@ -2234,7 +2791,8 @@ export async function processRecurringInvoices(): Promise<{ generated: number }>
           customerId: src.customerId,
           dealId: src.dealId,
           createdById: src.createdById,
-          status: 'PENDING',
+          status: 'ISSUED',
+          paymentStatus: 'UNPAID',
           billingType: 'MONTHLY',
           recurrenceEnabled: true,
           generateDaysBefore: src.generateDaysBefore ?? 5,

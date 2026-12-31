@@ -6,6 +6,7 @@ import {
   getTaskById,
   getFollowUpStats,
   getTaskOptions,
+  getTaskProgressSummary,
   listTasks,
   sendManualTaskReminder,
   TaskServiceError,
@@ -15,6 +16,7 @@ import {
 import {
   parseId,
   parseTaskInput,
+  parseTaskProgressQuery,
   parseTaskStatus,
   TaskValidationError,
 } from './task.validation.js'
@@ -143,7 +145,10 @@ function canViewAllTasks(req: AuthenticatedRequest): boolean {
   if (req.baseUrl.includes('/follow-ups')) {
     return Boolean(req.user?.permissions?.includes('follow_ups.viewAll'))
   }
-  return role === 'SALES_MANAGER'
+  return (
+    role === 'SALES_MANAGER' ||
+    Boolean(req.user?.permissions?.includes('tasks.viewAll'))
+  )
 }
 
 function assertTaskAccess(req: AuthenticatedRequest, task: { assignedToId: number; createdById: number }) {
@@ -317,6 +322,23 @@ export async function getFollowUpStatsController(
     });
   } catch (error) {
     handleError(error, res, next);
+  }
+}
+
+export async function getTaskProgressController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+) {
+  try {
+    const query = parseTaskProgressQuery(req.query as Record<string, unknown>)
+    const data = await getTaskProgressSummary(query)
+    res.json({
+      success: true,
+      data,
+    })
+  } catch (error) {
+    handleError(error, res, next)
   }
 }
 

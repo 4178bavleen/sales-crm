@@ -29,6 +29,7 @@ export default function Avatar({
   seed,
   src,
   size = 32,
+  title,
   className = "",
 }: AvatarProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
@@ -40,6 +41,7 @@ export default function Avatar({
       <img
         src={resolvedSrc}
         alt={name ? `${name} profile photo` : "Profile photo"}
+        title={title}
         onError={() => setFailedSrc(resolvedSrc)}
         style={{ width: size, height: size }}
         className={`shrink-0 rounded-full object-cover bg-slate-100 ${className}`}
@@ -50,10 +52,11 @@ export default function Avatar({
   // Scale the initials only for large circles (the profile hero uses 64px).
   // Smaller sizes keep the original 10px so existing lists/dialogs are
   // untouched.
-  const textSize = size >= 56 ? "text-lg" : "text-[10px]";
+  const textSize = size >= 56 ? "text-lg" : size <= 22 ? "text-[9px]" : "text-[10px]";
   return (
     <div
       style={{ width: size, height: size }}
+      title={title}
       className={`flex shrink-0 items-center justify-center rounded-full font-semibold ${textSize} ${
         avatarTints[seed % avatarTints.length]
       } ${className}`}

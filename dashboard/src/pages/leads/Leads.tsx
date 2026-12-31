@@ -844,7 +844,7 @@ export default function Leads() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <input
             ref={fileInputRef}
             type="file"
@@ -867,6 +867,16 @@ export default function Leads() {
               }`}
             />
             <span>Refresh</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={triggerImport}
+            title="Bulk Upload / Import Leads"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 hover:border-slate-300 transition-all duration-150 active:scale-95 cursor-pointer"
+          >
+            <Upload size={14} className="text-[#1d61e7]" />
+            <span>Import Leads</span>
           </button>
 
           <button
@@ -914,22 +924,6 @@ export default function Leads() {
                 >
                   <FileSpreadsheet size={14} className="text-emerald-600" />
                   Export as Excel (.xlsx)
-                </button>
-
-                <div className="my-1 border-t border-slate-100" />
-                <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Import Leads
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowMoreMenu(false);
-                    triggerImport();
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  <Upload size={14} className="text-[#1d61e7]" />
-                  Import Leads
                 </button>
               </div>
             )}

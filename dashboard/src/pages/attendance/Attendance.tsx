@@ -161,12 +161,17 @@ export default function Attendance() {
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
 
+  const [permsLoaded, setPermsLoaded] = useState(false);
   const [perms, setPerms] = useState({
+    canView: false,
     canCreate: false,
     canEdit: false,
     canDelete: false,
     canManage: false,
     canViewAll: false,
+    canTracking: false,
+    canMonthly: false,
+    canReport: false,
   });
 
   const [todaySelfRecord, setTodaySelfRecord] = useState<AttendanceRecord | null>(null);
@@ -178,7 +183,24 @@ export default function Attendance() {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const canWriteAny = perms.canManage || perms.canCreate || perms.canEdit || perms.canDelete;
-  const canViewTeamTracking = perms.canViewAll || canWriteAny;
+  const canViewAllEmployees = perms.canManage || perms.canViewAll || canWriteAny;
+  const canViewRegister = perms.canView || canViewAllEmployees;
+  const canViewTeamTracking = perms.canManage || perms.canTracking;
+  const canViewMonthly = perms.canManage || perms.canMonthly;
+  const canViewReport = perms.canManage || perms.canReport;
+
+  const allowedTabs = useMemo(() => {
+    const tabs: Array<"register" | "tracking" | "monthly" | "report"> = [];
+    if (canViewRegister) tabs.push("register");
+    if (canViewTeamTracking) tabs.push("tracking");
+    if (canViewMonthly) tabs.push("monthly");
+    if (canViewReport) tabs.push("report");
+    return tabs;
+  }, [canViewRegister, canViewTeamTracking, canViewMonthly, canViewReport]);
+
+  const effectiveTab = allowedTabs.includes(activeTab)
+    ? activeTab
+    : allowedTabs[0] ?? "register";
 
   const canModifyRow = useCallback(
     (entry: RegisterEntry): boolean => {
@@ -218,22 +240,32 @@ export default function Attendance() {
         const isAdmin = res.role?.toUpperCase() === "ADMIN";
         const codes = new Set(res.permissions);
         setPerms({
+          canView: isAdmin || codes.has("attendance.view"),
           canManage: isAdmin || codes.has("attendance.manage"),
           canCreate: isAdmin || codes.has("attendance.create"),
           canEdit: isAdmin || codes.has("attendance.edit"),
           canDelete: isAdmin || codes.has("attendance.delete"),
           canViewAll: isAdmin || codes.has("attendance.viewAll"),
+          canTracking: isAdmin || codes.has("attendance.tracking"),
+          canMonthly: isAdmin || codes.has("attendance.monthly"),
+          canReport: isAdmin || codes.has("attendance.report"),
         });
+        setPermsLoaded(true);
       })
       .catch(() => {
         if (active) {
           setPerms({
+            canView: false,
             canCreate: false,
             canEdit: false,
             canDelete: false,
             canManage: false,
             canViewAll: false,
+            canTracking: false,
+            canMonthly: false,
+            canReport: false,
           });
+          setPermsLoaded(true);
         }
       });
     return () => {
@@ -284,28 +316,44 @@ export default function Attendance() {
   }, [selfSessionState]);
 
   useEffect(() => {
+    if (!permsLoaded) return;
     let active = true;
-    fetchRegisterData(date)
-      .then(({ employees: loadedEmployees, departments: loadedDepts, records }) => {
-        if (!active) return;
-        const built = buildEntries(loadedEmployees, records);
-        setEmployees(loadedEmployees);
-        setDepartments(loadedDepts);
-        setEntries(built);
-        setInitialEntries(built);
-        setDirty(false);
-        setLoading(false);
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        setErrorMessage(error instanceof Error ? error.message : "Unable to load the register");
-        setLoading(false);
-      });
+    if (canViewRegister) {
+      fetchRegisterData(date)
+        .then(({ employees: loadedEmployees, departments: loadedDepts, records }) => {
+          if (!active) return;
+          const built = buildEntries(loadedEmployees, records);
+          setEmployees(loadedEmployees);
+          setDepartments(loadedDepts);
+          setEntries(built);
+          setInitialEntries(built);
+          setDirty(false);
+          setLoading(false);
+        })
+        .catch((error: unknown) => {
+          if (!active) return;
+          setErrorMessage(error instanceof Error ? error.message : "Unable to load the register");
+          setLoading(false);
+        });
+    } else if (canViewMonthly || canViewReport) {
+      fetchAttendanceOptions()
+        .then((opts) => {
+          if (!active) return;
+          setEmployees(opts.employees);
+          setDepartments(opts.departments ?? []);
+          setLoading(false);
+        })
+        .catch(() => {
+          if (active) setLoading(false);
+        });
+    } else {
+      setLoading(false);
+    }
 
     return () => {
       active = false;
     };
-  }, [date]);
+  }, [date, permsLoaded, canViewRegister, canViewMonthly, canViewReport]);
 
   const filteredEmployees = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -582,7 +630,7 @@ export default function Attendance() {
           <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Attendance</h1>
          
         </div>
-        {activeTab === "register" && (
+        {effectiveTab === "register" && canViewRegister && (
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -749,23 +797,25 @@ export default function Attendance() {
       </section>
 
       <div className="flex flex-wrap gap-1 border-b border-slate-200">
-        <button
-          type="button"
-          onClick={() => setActiveTab("register")}
-          className={`-mb-px border-b-2 px-4 py-2.5 text-xs font-semibold transition sm:text-sm cursor-pointer ${
-            activeTab === "register"
-              ? "border-[#1d61e7] text-[#1d61e7]"
-              : "border-transparent text-slate-500 hover:text-slate-700"
-          }`}
-        >
-          Mark Attendance
-        </button>
+        {canViewRegister && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("register")}
+            className={`-mb-px border-b-2 px-4 py-2.5 text-xs font-semibold transition sm:text-sm cursor-pointer ${
+              effectiveTab === "register"
+                ? "border-[#1d61e7] text-[#1d61e7]"
+                : "border-transparent text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            Mark Attendance
+          </button>
+        )}
         {canViewTeamTracking && (
           <button
             type="button"
             onClick={() => setActiveTab("tracking")}
             className={`-mb-px border-b-2 px-4 py-2.5 text-xs font-semibold transition sm:text-sm cursor-pointer ${
-              activeTab === "tracking"
+              effectiveTab === "tracking"
                 ? "border-[#1d61e7] text-[#1d61e7]"
                 : "border-transparent text-slate-500 hover:text-slate-700"
             }`}
@@ -773,31 +823,35 @@ export default function Attendance() {
             Live Tracking
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => setActiveTab("monthly")}
-          className={`-mb-px border-b-2 px-4 py-2.5 text-xs font-semibold transition sm:text-sm ${
-            activeTab === "monthly"
-              ? "border-[#1d61e7] text-[#1d61e7]"
-              : "border-transparent text-slate-500 hover:text-slate-700"
-          }`}
-        >
-          Monthly Matrix
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("report")}
-          className={`-mb-px border-b-2 px-4 py-2.5 text-xs font-semibold transition sm:text-sm ${
-            activeTab === "report"
-              ? "border-[#1d61e7] text-[#1d61e7]"
-              : "border-transparent text-slate-500 hover:text-slate-700"
-          }`}
-        >
-          Attendance Report
-        </button>
+        {canViewMonthly && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("monthly")}
+            className={`-mb-px border-b-2 px-4 py-2.5 text-xs font-semibold transition sm:text-sm cursor-pointer ${
+              effectiveTab === "monthly"
+                ? "border-[#1d61e7] text-[#1d61e7]"
+                : "border-transparent text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            Monthly Matrix
+          </button>
+        )}
+        {canViewReport && (
+          <button
+            type="button"
+            onClick={() => setActiveTab("report")}
+            className={`-mb-px border-b-2 px-4 py-2.5 text-xs font-semibold transition sm:text-sm cursor-pointer ${
+              effectiveTab === "report"
+                ? "border-[#1d61e7] text-[#1d61e7]"
+                : "border-transparent text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            Attendance Report
+          </button>
+        )}
       </div>
 
-      {activeTab === "register" && (
+      {effectiveTab === "register" && canViewRegister && (
         <>
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 space-y-4">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -1086,10 +1140,22 @@ export default function Attendance() {
           </section>
         </>
       )}
-      {activeTab === "tracking" && canViewTeamTracking && <AttendanceTrackingView />}
-      {activeTab === "monthly" && <AttendanceMonthlyView departments={departments} />}
-      {activeTab === "report" && (
-        <AttendanceReport employees={employees} departments={departments} />
+      {effectiveTab === "tracking" && canViewTeamTracking && (
+        <AttendanceTrackingView canViewAll={canViewAllEmployees} />
+      )}
+      {effectiveTab === "monthly" && canViewMonthly && (
+        <AttendanceMonthlyView
+          employees={employees}
+          departments={departments}
+          canViewAll={canViewAllEmployees}
+        />
+      )}
+      {effectiveTab === "report" && canViewReport && (
+        <AttendanceReport
+          employees={employees}
+          departments={departments}
+          canViewAll={canViewAllEmployees}
+        />
       )}
     </div>
   );

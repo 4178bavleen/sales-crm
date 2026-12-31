@@ -12,9 +12,13 @@ import * as XLSX from "xlsx";
 import {
   AlertCircle,
   BarChart3,
+  Calendar,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Download,
+  X,
 } from "lucide-react";
 import StatCard from "../../components/ui/StatCard";
 import { formatInvoiceAmount } from "../../lib/invoices";
@@ -53,10 +57,24 @@ function getMonthKey(dateStr: string): string {
   return `${yr}-${mo}`;
 }
 
+function getDayKey(dateStr: string): string {
+  const d = parseUtcDay(dateStr);
+  const yr = d.getUTCFullYear();
+  const mo = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dy = String(d.getUTCDate()).padStart(2, "0");
+  return `${yr}-${mo}-${dy}`;
+}
+
 function formatMonthLabel(monthKey: string): string {
   const [yr, mo] = monthKey.split("-").map(Number);
   const d = new Date(Date.UTC(yr, (mo || 1) - 1, 1));
   return d.toLocaleDateString("en-IN", { month: "short", year: "2-digit", timeZone: "UTC" });
+}
+
+function formatMonthFullLabel(monthKey: string): string {
+  const [yr, mo] = monthKey.split("-").map(Number);
+  const d = new Date(Date.UTC(yr, (mo || 1) - 1, 1));
+  return d.toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 }
 
 function formatCompactAxis(val: number, currency: string): string {
@@ -75,7 +93,9 @@ interface PaymentReportProps {
 
 export default function PaymentReport({ ledgers }: PaymentReportProps) {
   const [selectedCurrency, setSelectedCurrency] = useState<string>("INR");
+  const [selectedMonth, setSelectedMonth] = useState<string>("ALL");
   const [todayIso] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const currentMonthKey = todayIso.slice(0, 7);
 
   const availableCurrencies = useMemo(() => {
     const set = new Set<string>();
@@ -97,8 +117,36 @@ export default function PaymentReport({ ledgers }: PaymentReportProps) {
     ? selectedCurrency
     : availableCurrencies[0] ?? "INR";
 
+  const availableMonths = useMemo(() => {
+    const set = new Set<string>();
+    for (const l of ledgers) {
+      for (const inv of l.invoices) {
+        if ((inv.currency || "INR") !== activeCurrency) continue;
+        if (inv.issueDate) set.add(getMonthKey(inv.issueDate));
+        for (const pay of inv.payments) {
+          if (pay.paymentDate) set.add(getMonthKey(pay.paymentDate));
+        }
+      }
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [ledgers, activeCurrency]);
+
+  const activeMonth =
+    selectedMonth === "ALL" || availableMonths.includes(selectedMonth)
+      ? selectedMonth
+      : "ALL";
+
+  const activeMonthIdx = activeMonth === "ALL" ? -1 : availableMonths.indexOf(activeMonth);
+  const canStepOlder =
+    availableMonths.length > 0 &&
+    (activeMonth === "ALL" || activeMonthIdx < availableMonths.length - 1);
+  const canStepNewer = activeMonth !== "ALL" && activeMonthIdx > 0;
+  const activePeriodLabel =
+    activeMonth === "ALL" ? "All Months" : formatMonthFullLabel(activeMonth);
+
   const report = useMemo(() => {
     const todayUtc = parseUtcDay(todayIso);
+    const isMonthFiltered = activeMonth !== "ALL";
 
     let billedInPeriod = 0;
     let invoicesInPeriod = 0;
@@ -108,6 +156,7 @@ export default function PaymentReport({ ledgers }: PaymentReportProps) {
     let daysCount = 0;
 
     const monthlyMap = new Map<string, { monthKey: string; billed: number; collected: number }>();
+    const dailyMap = new Map<string, { dayKey: string; billed: number; collected: number }>();
     const methodMap = new Map<
       InvoicePaymentMethod,
       { method: InvoicePaymentMethod; amount: number; count: number }
@@ -159,45 +208,58 @@ export default function PaymentReport({ ledgers }: PaymentReportProps) {
       for (const inv of currencyInvoices) {
         const invDue = Number(inv.amountDue || 0);
         const invTotal = Number(inv.grandTotal || 0);
+        const mkInv = getMonthKey(inv.issueDate);
+        const invoiceMatchesPeriod = !isMonthFiltered || mkInv === activeMonth;
 
-        if (invDue > 0) {
-          clientOpenDue += invDue;
-          const dueUtc = parseUtcDay(inv.dueDate);
-          const daysPastDue = Math.floor(
-            (todayUtc.getTime() - dueUtc.getTime()) / 86_400_000
-          );
+        if (invoiceMatchesPeriod) {
+          if (invDue > 0) {
+            clientOpenDue += invDue;
+            const dueUtc = parseUtcDay(inv.dueDate);
+            const daysPastDue = Math.floor(
+              (todayUtc.getTime() - dueUtc.getTime()) / 86_400_000
+            );
 
-          if (daysPastDue <= 0 || inv.status === "DRAFT") {
-            aging.current.amount += invDue;
-            aging.current.count += 1;
-          } else if (daysPastDue <= 30) {
-            aging.days1to30.amount += invDue;
-            aging.days1to30.count += 1;
-            clientOverdueDue += invDue;
-          } else if (daysPastDue <= 60) {
-            aging.days31to60.amount += invDue;
-            aging.days31to60.count += 1;
-            clientOverdueDue += invDue;
+            if (daysPastDue <= 0 || inv.status === "DRAFT") {
+              aging.current.amount += invDue;
+              aging.current.count += 1;
+            } else if (daysPastDue <= 30) {
+              aging.days1to30.amount += invDue;
+              aging.days1to30.count += 1;
+              clientOverdueDue += invDue;
+            } else if (daysPastDue <= 60) {
+              aging.days31to60.amount += invDue;
+              aging.days31to60.count += 1;
+              clientOverdueDue += invDue;
+            } else {
+              aging.days60plus.amount += invDue;
+              aging.days60plus.count += 1;
+              clientOverdueDue += invDue;
+            }
+          }
+
+          billedInPeriod += invTotal;
+          invoicesInPeriod += 1;
+          clientBilled += invTotal;
+          clientInvCount += 1;
+
+          if (isMonthFiltered) {
+            const dkInv = getDayKey(inv.issueDate);
+            const dInvEntry = dailyMap.get(dkInv) ?? { dayKey: dkInv, billed: 0, collected: 0 };
+            dInvEntry.billed += invTotal;
+            dailyMap.set(dkInv, dInvEntry);
           } else {
-            aging.days60plus.amount += invDue;
-            aging.days60plus.count += 1;
-            clientOverdueDue += invDue;
+            const mInvEntry = monthlyMap.get(mkInv) ?? { monthKey: mkInv, billed: 0, collected: 0 };
+            mInvEntry.billed += invTotal;
+            monthlyMap.set(mkInv, mInvEntry);
           }
         }
-
-        billedInPeriod += invTotal;
-        invoicesInPeriod += 1;
-        clientBilled += invTotal;
-        clientInvCount += 1;
-
-        const mkInv = getMonthKey(inv.issueDate);
-        const mInvEntry = monthlyMap.get(mkInv) ?? { monthKey: mkInv, billed: 0, collected: 0 };
-        mInvEntry.billed += invTotal;
-        monthlyMap.set(mkInv, mInvEntry);
 
         const issueUtc = parseUtcDay(inv.issueDate);
 
         for (const pay of inv.payments) {
+          const mk = getMonthKey(pay.paymentDate);
+          if (isMonthFiltered && mk !== activeMonth) continue;
+
           const amt = Number(pay.amount || 0);
           collectedInPeriod += amt;
           paymentsInPeriod += 1;
@@ -212,10 +274,16 @@ export default function PaymentReport({ ledgers }: PaymentReportProps) {
           totalDaysToPay += diffDays;
           daysCount += 1;
 
-          const mk = getMonthKey(pay.paymentDate);
-          const mEntry = monthlyMap.get(mk) ?? { monthKey: mk, billed: 0, collected: 0 };
-          mEntry.collected += amt;
-          monthlyMap.set(mk, mEntry);
+          if (isMonthFiltered) {
+            const dk = getDayKey(pay.paymentDate);
+            const dEntry = dailyMap.get(dk) ?? { dayKey: dk, billed: 0, collected: 0 };
+            dEntry.collected += amt;
+            dailyMap.set(dk, dEntry);
+          } else {
+            const mEntry = monthlyMap.get(mk) ?? { monthKey: mk, billed: 0, collected: 0 };
+            mEntry.collected += amt;
+            monthlyMap.set(mk, mEntry);
+          }
 
           const methodEntry = methodMap.get(pay.paymentMethod) ?? {
             method: pay.paymentMethod,
@@ -238,7 +306,7 @@ export default function PaymentReport({ ledgers }: PaymentReportProps) {
         }
       }
 
-      if (clientInvCount > 0 || clientPayCount > 0 || clientOpenDue > 0) {
+      if (clientInvCount > 0 || clientPayCount > 0 || (!isMonthFiltered && clientOpenDue > 0)) {
         const pct =
           clientBilled > 0
             ? Math.min(100, Math.round((clientCollected / clientBilled) * 100))
@@ -265,14 +333,34 @@ export default function PaymentReport({ ledgers }: PaymentReportProps) {
       (a, b) => b.collected - a.collected || b.openDue - a.openDue || b.billed - a.billed
     );
 
-    const monthlyTrend = Array.from(monthlyMap.values())
-      .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
-      .slice(-12)
-      .map((item) => ({
-        month: formatMonthLabel(item.monthKey),
-        Billed: Math.round(item.billed * 100) / 100,
-        Collected: Math.round(item.collected * 100) / 100,
-      }));
+    let trendData: Array<{ month: string; Billed: number; Collected: number }> = [];
+    if (!isMonthFiltered) {
+      trendData = Array.from(monthlyMap.values())
+        .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
+        .slice(-12)
+        .map((item) => ({
+          month: formatMonthLabel(item.monthKey),
+          Billed: Math.round(item.billed * 100) / 100,
+          Collected: Math.round(item.collected * 100) / 100,
+        }));
+    } else if (dailyMap.size > 0) {
+      const [yr, mo] = activeMonth.split("-").map(Number);
+      const daysInMonth = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
+      const shortMon = new Date(Date.UTC(yr, mo - 1, 1)).toLocaleDateString("en-IN", {
+        month: "short",
+        timeZone: "UTC",
+      });
+      trendData = Array.from({ length: daysInMonth }, (_, idx) => {
+        const dayNum = idx + 1;
+        const dayKey = `${activeMonth}-${String(dayNum).padStart(2, "0")}`;
+        const entry = dailyMap.get(dayKey);
+        return {
+          month: `${dayNum} ${shortMon}`,
+          Billed: Math.round((entry?.billed ?? 0) * 100) / 100,
+          Collected: Math.round((entry?.collected ?? 0) * 100) / 100,
+        };
+      });
+    }
 
     const methodBreakdown = Array.from(methodMap.values())
       .sort((a, b) => b.amount - a.amount)
@@ -319,19 +407,20 @@ export default function PaymentReport({ ledgers }: PaymentReportProps) {
       paymentsInPeriod,
       collectionRate,
       avgDaysToPay,
-      monthlyTrend,
+      monthlyTrend: trendData,
       methodBreakdown,
       agingBuckets,
       totalOpenReceivables: Math.round(totalOpenReceivables * 100) / 100,
       clientRows,
       periodTransactions,
     };
-  }, [ledgers, activeCurrency, todayIso]);
+  }, [ledgers, activeCurrency, activeMonth, todayIso]);
 
   const handleExportExcel = () => {
     const wb = XLSX.utils.book_new();
 
     const summarySheet = XLSX.utils.json_to_sheet([
+      { Metric: "Period", Value: activePeriodLabel },
       { Metric: "Currency", Value: activeCurrency },
       { Metric: "Total Billed", Value: report.billedInPeriod },
       { Metric: "Invoices Issued", Value: report.invoicesInPeriod },
@@ -376,7 +465,8 @@ export default function PaymentReport({ ledgers }: PaymentReportProps) {
     XLSX.utils.book_append_sheet(wb, txSheet, "Payments");
 
     const todayStr = new Date().toISOString().slice(0, 10);
-    XLSX.writeFile(wb, `payment-report-${activeCurrency}-${todayStr}.xlsx`);
+    const filenameSuffix = activeMonth === "ALL" ? todayStr : activeMonth;
+    XLSX.writeFile(wb, `payment-report-${activeCurrency}-${filenameSuffix}.xlsx`);
   };
 
   if (ledgers.length === 0) {
@@ -395,7 +485,7 @@ export default function PaymentReport({ ledgers }: PaymentReportProps) {
     <div className="space-y-5">
       {/* REPORT TOOLBAR */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="flex flex-wrap items-center gap-2.5">
           {availableCurrencies.length > 1 && (
             <div className="flex gap-1 rounded-xl border border-slate-200 bg-white p-1 w-fit">
               {availableCurrencies.map((curr) => (
@@ -414,6 +504,79 @@ export default function PaymentReport({ ledgers }: PaymentReportProps) {
               ))}
             </div>
           )}
+
+          {/* Monthwise Filter */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!canStepOlder}
+              onClick={() => {
+                if (activeMonth === "ALL") {
+                  if (availableMonths[0]) setSelectedMonth(availableMonths[0]);
+                } else if (activeMonthIdx < availableMonths.length - 1) {
+                  setSelectedMonth(availableMonths[activeMonthIdx + 1]);
+                }
+              }}
+              aria-label="Previous month"
+              title="Previous month"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-2xs hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+
+            <div className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 shadow-2xs">
+              <Calendar className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+              <select
+                aria-label="Filter by month"
+                value={activeMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                className="bg-transparent pr-1 text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+              >
+                <option value="ALL">All Months</option>
+                {availableMonths.map((mk) => (
+                  <option key={mk} value={mk}>
+                    {formatMonthFullLabel(mk)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              disabled={!canStepNewer}
+              onClick={() => {
+                if (activeMonthIdx > 0) {
+                  setSelectedMonth(availableMonths[activeMonthIdx - 1]);
+                }
+              }}
+              aria-label="Next month"
+              title="Next month"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-2xs hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+
+            {availableMonths.includes(currentMonthKey) && activeMonth !== currentMonthKey && (
+              <button
+                type="button"
+                onClick={() => setSelectedMonth(currentMonthKey)}
+                className="inline-flex h-8 items-center rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition cursor-pointer"
+              >
+                This Month
+              </button>
+            )}
+
+            {activeMonth !== "ALL" && (
+              <button
+                type="button"
+                onClick={() => setSelectedMonth("ALL")}
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-blue-200 bg-blue-50/70 px-2.5 text-xs font-semibold text-[#1d61e7] hover:bg-blue-100/70 transition cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+                <span>All Months</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <button
@@ -472,7 +635,9 @@ export default function PaymentReport({ ledgers }: PaymentReportProps) {
             <div>
               <h3 className="text-sm font-bold text-slate-900">Billed vs Collected Trend</h3>
               <p className="text-[11px] text-slate-400">
-                Monthly comparison in {activeCurrency}
+                {activeMonth === "ALL"
+                  ? `Monthly comparison in ${activeCurrency}`
+                  : `Daily breakdown for ${activePeriodLabel} (${activeCurrency})`}
               </p>
             </div>
             <div className="flex items-center gap-3 text-[11px] font-medium text-slate-600">
@@ -505,6 +670,7 @@ export default function PaymentReport({ ledgers }: PaymentReportProps) {
                     tick={{ fontSize: 11, fill: "#64748b" }}
                     tickLine={false}
                     axisLine={false}
+                    minTickGap={16}
                   />
                   <YAxis
                     tick={{ fontSize: 11, fill: "#64748b" }}
@@ -533,7 +699,9 @@ export default function PaymentReport({ ledgers }: PaymentReportProps) {
           <div>
             <h3 className="text-sm font-bold text-slate-900">By Payment Method</h3>
             <p className="text-[11px] text-slate-400">
-              Share of total collections ({activeCurrency})
+              {activeMonth === "ALL"
+                ? `Share of total collections (${activeCurrency})`
+                : `Share of collections in ${activePeriodLabel} (${activeCurrency})`}
             </p>
           </div>
 
@@ -578,7 +746,9 @@ export default function PaymentReport({ ledgers }: PaymentReportProps) {
           <div>
             <h3 className="text-sm font-bold text-slate-900">Receivables Aging</h3>
             <p className="text-[11px] text-slate-400">
-              Current open invoice balances grouped by days past due ({activeCurrency})
+              {activeMonth === "ALL"
+                ? `Current open invoice balances grouped by days past due (${activeCurrency})`
+                : `Open balances for invoices issued in ${activePeriodLabel} (${activeCurrency})`}
             </p>
           </div>
           <span className="text-xs font-bold text-slate-700">
@@ -625,14 +795,17 @@ export default function PaymentReport({ ledgers }: PaymentReportProps) {
           <div>
             <h3 className="text-sm font-bold text-slate-900">Client Payment Summary</h3>
             <p className="text-[11px] text-slate-400">
-              Billed, collected, and current balance due per client ({activeCurrency})
+              {activeMonth === "ALL"
+                ? `Billed, collected, and current balance due per client (${activeCurrency})`
+                : `Billed, collected, and open balance for ${activePeriodLabel} (${activeCurrency})`}
             </p>
           </div>
         </div>
 
         {report.clientRows.length === 0 ? (
           <div className="py-10 text-center text-xs text-slate-400">
-            No client activity for {activeCurrency} yet.
+            No client activity for {activeCurrency}
+            {activeMonth !== "ALL" ? ` in ${activePeriodLabel}` : ""} yet.
           </div>
         ) : (
           <div className="overflow-x-auto">

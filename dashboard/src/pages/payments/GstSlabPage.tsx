@@ -11,7 +11,11 @@ import {
   Search,
 } from "lucide-react";
 import StatCard from "../../components/ui/StatCard";
-import { fetchInvoicePaymentsLedger, formatInvoiceAmount } from "../../lib/invoices";
+import {
+  downloadGstReportPdf,
+  fetchInvoicePaymentsLedger,
+  formatInvoiceAmount,
+} from "../../lib/invoices";
 import type { CustomerLedgerNode, InvoiceTaxType } from "../../types/invoice";
 
 const STANDARD_GST_SLABS = [0, 5, 12, 18, 28];
@@ -66,6 +70,7 @@ export default function GstSlabPage() {
   const [customerLedgers, setCustomerLedgers] = useState<CustomerLedgerNode[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedCurrency, setSelectedCurrency] = useState<string>("INR");
   const [selectedSlab, setSelectedSlab] = useState<number | "ALL">("ALL");
@@ -364,7 +369,7 @@ export default function GstSlabPage() {
     XLSX.utils.book_append_sheet(wb, slabSheet, "GST Slab Summary");
 
     const invoiceSheet = XLSX.utils.json_to_sheet(
-      gstData.allInvoices.map((inv) => ({
+      visibleInvoices.map((inv) => ({
         "Invoice #": inv.invoiceNumber,
         Client: inv.companyName,
         Date: inv.issueDate.slice(0, 10),
@@ -383,7 +388,23 @@ export default function GstSlabPage() {
     XLSX.utils.book_append_sheet(wb, invoiceSheet, "Invoice-Wise GST");
 
     const todayStr = new Date().toISOString().slice(0, 10);
-    XLSX.writeFile(wb, `gst-slab-report-${activeCurrency}-${todayStr}.xlsx`);
+    XLSX.writeFile(wb, `manage-gst-report-${activeCurrency}-${todayStr}.xlsx`);
+  };
+
+  const handleExportPdf = async () => {
+    if (gstData.totalInvoiceCount === 0 || downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      await downloadGstReportPdf({
+        currency: activeCurrency,
+        slab: selectedSlab,
+        search,
+      });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to download GST report PDF");
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   return (
@@ -391,7 +412,7 @@ export default function GstSlabPage() {
       {/* HEADER */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">GST Slab</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Manage GST</h1>
           <p className="mt-1 text-sm text-slate-500">
             Click any GST slab row to filter its invoice-wise tax breakdown.
           </p>
@@ -434,10 +455,26 @@ export default function GstSlabPage() {
             type="button"
             onClick={handleExportExcel}
             disabled={loading || gstData.totalInvoiceCount === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 text-xs font-semibold text-emerald-700 shadow-2xs hover:bg-emerald-100/80 disabled:opacity-50 transition cursor-pointer"
+            title="Download Excel Report"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Export Excel</span>
+            <span>EXCEL</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleExportPdf()}
+            disabled={loading || gstData.totalInvoiceCount === 0 || downloadingPdf}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3 text-xs font-semibold text-rose-700 shadow-2xs hover:bg-rose-100/80 disabled:opacity-50 transition cursor-pointer"
+            title="Download PDF Report"
+          >
+            {downloadingPdf ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            <span>PDF</span>
           </button>
 
           <Link

@@ -36,6 +36,7 @@ export function attendanceQuery(filters: AttendanceFilters): string {
   if (filters.userId) params.set("userId", String(filters.userId));
   if (filters.departmentId) params.set("departmentId", String(filters.departmentId));
   if (filters.status) params.set("status", filters.status);
+  if (filters.workMode) params.set("workMode", filters.workMode);
   if (filters.date) params.set("date", filters.date);
   if (filters.from) params.set("from", filters.from);
   if (filters.to) params.set("to", filters.to);
@@ -116,6 +117,7 @@ export async function fetchAttendanceTracking(
 ): Promise<AttendanceTrackingResponse> {
   const params = new URLSearchParams();
   if (filters.date) params.set("date", filters.date);
+  if (filters.userId) params.set("userId", String(filters.userId));
   if (filters.departmentId) params.set("departmentId", String(filters.departmentId));
   if (filters.workMode) params.set("workMode", filters.workMode);
   if (filters.sessionState) params.set("sessionState", filters.sessionState);

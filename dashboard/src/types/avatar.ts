@@ -7,5 +7,7 @@ export type AvatarProps = {
   src?: string | null;
   /** Diameter in pixels. Defaults to 32. */
   size?: number;
+  /** Optional hover tooltip text. */
+  title?: string;
   className?: string;
 };

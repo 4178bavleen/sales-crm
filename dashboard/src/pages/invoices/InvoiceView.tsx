@@ -29,6 +29,7 @@ import {
   numberToWords,
   formatBillingAddress,
   resolveOrderNotice,
+  getClientInvoiceStamp,
 } from '../../lib/invoices';
 import InvoiceFormDialog from '../../components/ui/InvoiceFormDialog';
 import type { Invoice, InvoicePaymentMethod, InvoiceSetting } from '../../types/invoice';
@@ -257,11 +258,30 @@ export default function InvoiceView() {
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-bold text-slate-900">{invoice.invoiceNumber}</h1>
-              <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-sky-100 text-sky-800">
-                {invoice.status}
+              <span
+                title="Internal company workflow status (Draft, Issued, Sent stay hidden on client invoice)"
+                className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-sky-100 text-sky-800"
+              >
+                Company: {invoice.status.replace(/_/g, ' ')}
               </span>
+              {invoice.status !== 'CANCELLED' && (
+                <span
+                  title="Financial payment settlement status"
+                  className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
+                    invoice.paymentStatus === 'PAID'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : invoice.paymentStatus === 'PARTIALLY_PAID'
+                      ? 'bg-blue-100 text-blue-800'
+                      : invoice.paymentStatus === 'OVERDUE'
+                      ? 'bg-rose-100 text-rose-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  Payment: {(invoice.paymentStatus || 'UNPAID').replace(/_/g, ' ')}
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-500">
               Created {new Date(invoice.createdAt).toLocaleDateString('en-IN')} by{' '}
@@ -610,18 +630,20 @@ export default function InvoiceView() {
                   </div>
                 </div>
 
-                {/* Stamped Badge */}
-                <div className="pt-2 flex justify-start md:justify-end">
-                  {invoice.status === 'PAID' ? (
-                    <div className="inline-block border-2 border-emerald-700 rounded px-3.5 py-0.5 font-black tracking-widest text-sm transform -rotate-6 uppercase text-emerald-800 bg-emerald-50/60 shadow-sm">
-                      PAID
+                {/* Client-Facing Stamped Badge (internal company statuses stay hidden) */}
+                {(() => {
+                  const clientStamp = getClientInvoiceStamp(invoice.status, invoice.paymentStatus);
+                  if (!clientStamp) return null;
+                  return (
+                    <div className="pt-2 flex justify-start md:justify-end">
+                      <div
+                        className={`inline-block border-2 rounded px-3.5 py-0.5 font-black tracking-widest text-sm transform -rotate-6 uppercase shadow-sm ${clientStamp.className}`}
+                      >
+                        {clientStamp.label}
+                      </div>
                     </div>
-                  ) : (
-                    <div className="inline-block border border-slate-400 rounded px-2.5 py-0.5 font-bold tracking-wider text-xs uppercase text-slate-700 bg-slate-50">
-                      {invoice.status}
-                    </div>
-                  )}
-                </div>
+                  );
+                })()}
               </div>
             </div>
 

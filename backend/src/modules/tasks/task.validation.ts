@@ -136,3 +136,42 @@ export function parseTaskStatus(value: unknown): TaskStatus {
   return value as TaskStatus
 }
 
+export type TaskProgressPeriod = '7d' | '30d' | '90d' | 'all'
+
+export function parseTaskProgressQuery(query: Record<string, unknown>) {
+  let period: TaskProgressPeriod = 'all'
+  if (query.period !== undefined && query.period !== '') {
+    const raw = String(query.period)
+    if (!['7d', '30d', '90d', 'all'].includes(raw)) {
+      throw new TaskValidationError('period must be 7d, 30d, 90d, or all')
+    }
+    period = raw as TaskProgressPeriod
+  }
+
+  let priority: Priority | undefined
+  if (query.priority !== undefined && query.priority !== '') {
+    const raw = String(query.priority).toUpperCase()
+    if (!priorities.includes(raw as Priority)) {
+      throw new TaskValidationError('priority must be LOW, MEDIUM, HIGH, or URGENT')
+    }
+    priority = raw as Priority
+  }
+
+  const assignedToId =
+    query.assignedToId !== undefined && query.assignedToId !== ''
+      ? parseId(query.assignedToId, 'assignedToId')
+      : undefined
+
+  const departmentId =
+    query.departmentId !== undefined && query.departmentId !== ''
+      ? parseId(query.departmentId, 'departmentId')
+      : undefined
+
+  return {
+    period,
+    priority,
+    assignedToId,
+    departmentId,
+  }
+}
+

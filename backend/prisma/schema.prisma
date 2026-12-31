@@ -1905,6 +1905,14 @@ enum InvoiceStatus {
   CANCELLED
 }
 
+enum InvoicePaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+}
+
+//sepration of billing type and tax type for better clarity and flexibilty in invoice management system. Billing type can 
 enum InvoiceBillingType {
   ONE_TIME
   MONTHLY
@@ -1930,6 +1938,7 @@ model Invoice {
   dealId          Int?
   createdById     Int?
   status          InvoiceStatus          @default(DRAFT)
+  paymentStatus   InvoicePaymentStatus   @default(UNPAID)
   billingType     InvoiceBillingType     @default(ONE_TIME)
   issueDate       DateTime               @db.Date
   dueDate         DateTime               @db.Date
@@ -1976,6 +1985,7 @@ model Invoice {
   @@index([dealId])
   @@index([createdById])
   @@index([status])
+  @@index([paymentStatus])
   @@index([issueDate])
   @@index([dueDate])
   @@index([deletedAt])

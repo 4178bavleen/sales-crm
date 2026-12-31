@@ -15,7 +15,15 @@ export class ActivityServiceError extends Error {
 }
 
 const activityInclude = {
-  performedBy: { select: { id: true, name: true, email: true, phone: true } },
+  performedBy: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      employeeProfile: { select: { avatarPath: true } },
+    },
+  },
   lead: { select: { id: true, contactName: true, companyName: true, status: true, phone: true } },
   deal: {
     select: {

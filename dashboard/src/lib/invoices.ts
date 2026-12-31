@@ -25,6 +25,7 @@ export async function fetchInvoices(filters: InvoiceFilters = {}): Promise<Invoi
   if (filters.page) query.set('page', String(filters.page));
   if (filters.limit) query.set('limit', String(filters.limit));
   if (filters.status) query.set('status', filters.status);
+  if (filters.paymentStatus) query.set('paymentStatus', filters.paymentStatus);
   if (filters.customerId) query.set('customerId', String(filters.customerId));
   if (filters.dealId) query.set('dealId', String(filters.dealId));
   if (filters.startDate) query.set('startDate', filters.startDate);
@@ -47,6 +48,7 @@ export async function fetchInvoices(filters: InvoiceFilters = {}): Promise<Invoi
       totalPaid: 0,
       totalOutstanding: 0,
       statusCounts: {},
+      paymentStatusCounts: {},
     },
   };
 }
@@ -178,27 +180,72 @@ export async function deleteInvoicePayment(paymentId: number): Promise<void> {
   });
 }
 
-export async function downloadInvoicePdf(id: number, invoiceNumber: string): Promise<void> {
+async function downloadPdfBlob(
+  pathWithQuery: string,
+  downloadFilename: string,
+  errorMessage: string
+): Promise<void> {
   const token = getToken();
-  const url = apiUrl(ENDPOINTS.invoices.pdf(id));
+  const url = apiUrl(pathWithQuery);
 
   const response = await fetch(url, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
 
   if (!response.ok) {
-    throw new Error('Failed to download invoice PDF. Please try again.');
+    throw new Error(errorMessage);
   }
 
   const blob = await response.blob();
   const blobUrl = window.URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = blobUrl;
-  a.download = `Invoice-${invoiceNumber}.pdf`;
+  a.download = downloadFilename;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   window.URL.revokeObjectURL(blobUrl);
+}
+
+export async function downloadInvoicePdf(id: number, invoiceNumber: string): Promise<void> {
+  return downloadPdfBlob(
+    ENDPOINTS.invoices.pdf(id),
+    `Invoice-${invoiceNumber}.pdf`,
+    'Failed to download invoice PDF. Please try again.'
+  );
+}
+
+export async function downloadCustomerReportPdf(filters: {
+  search?: string;
+  status?: 'ALL' | 'OPEN' | 'OVERDUE' | 'SETTLED';
+} = {}): Promise<void> {
+  const query = new URLSearchParams();
+  if (filters.search?.trim()) query.set('search', filters.search.trim());
+  if (filters.status && filters.status !== 'ALL') query.set('status', filters.status);
+  const qs = query.toString();
+  return downloadPdfBlob(
+    `${ENDPOINTS.invoices.customerReportPdf}${qs ? `?${qs}` : ''}`,
+    `Customer-Report-${new Date().toISOString().slice(0, 10)}.pdf`,
+    'Failed to download customer report PDF. Please try again.'
+  );
+}
+
+export async function downloadGstReportPdf(filters: {
+  currency?: string;
+  slab?: number | 'ALL';
+  search?: string;
+} = {}): Promise<void> {
+  const query = new URLSearchParams();
+  if (filters.currency) query.set('currency', filters.currency);
+  if (typeof filters.slab === 'number') query.set('slab', String(filters.slab));
+  if (filters.search?.trim()) query.set('search', filters.search.trim());
+  const qs = query.toString();
+  const currLabel = filters.currency || 'INR';
+  return downloadPdfBlob(
+    `${ENDPOINTS.invoices.gstReportPdf}${qs ? `?${qs}` : ''}`,
+    `Manage-GST-Report-${currLabel}-${new Date().toISOString().slice(0, 10)}.pdf`,
+    'Failed to download GST report PDF. Please try again.'
+  );
 }
 
 export async function sendInvoiceEmail(
@@ -483,4 +530,59 @@ export function resolveOrderNotice(
   const companyUpper = (companyName || 'Vibrantick Infotech Solutions').toUpperCase();
   return `Order to be Placed - In favor of ${companyUpper}`;
 }
+
+export interface ClientInvoiceStamp {
+  label: string;
+  className: string;
+}
+
+const INTERNAL_ONLY_INVOICE_STATUSES = new Set(['DRAFT', 'PENDING', 'ISSUED', 'SENT']);
+
+/**
+ * Maps company InvoiceStatus + InvoicePaymentStatus to the client-facing stamp
+ * shown on the invoice view, live preview, and print output.
+ * Internal workflow statuses (DRAFT, PENDING, ISSUED, SENT) stay company-only;
+ * client stamps only show CANCELLED, PAID, PARTIALLY PAID, or OVERDUE.
+ */
+export function getClientInvoiceStamp(
+  status?: string | null,
+  paymentStatus?: string | null
+): ClientInvoiceStamp | null {
+  const company = (status || '').trim().toUpperCase();
+  if (company === 'CANCELLED') {
+    return {
+      label: 'CANCELLED',
+      className: 'border-rose-700 text-rose-800 bg-rose-50/60',
+    };
+  }
+
+  const payment = (paymentStatus || '').trim().toUpperCase();
+  const effective =
+    payment ||
+    (!INTERNAL_ONLY_INVOICE_STATUSES.has(company) ? company : '');
+
+  if (!effective || effective === 'UNPAID') {
+    return null;
+  }
+  if (effective === 'PAID') {
+    return {
+      label: 'PAID',
+      className: 'border-emerald-700 text-emerald-800 bg-emerald-50/60',
+    };
+  }
+  if (effective === 'PARTIALLY_PAID') {
+    return {
+      label: 'PARTIALLY PAID',
+      className: 'border-amber-600 text-amber-800 bg-amber-50/60',
+    };
+  }
+  if (effective === 'OVERDUE') {
+    return {
+      label: 'OVERDUE',
+      className: 'border-rose-700 text-rose-800 bg-rose-50/60',
+    };
+  }
+  return null;
+}
+
 

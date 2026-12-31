@@ -13,6 +13,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
+import Avatar from "./Avatar";
 import type { TaskDetailDialogProps } from "../../types/taskUi";
 import type { Priority, TaskStatus } from "../../types/task";
 import {
@@ -35,7 +36,11 @@ type TaskActivity = {
   notes: string | null;
   outcome: string | null;
   occurredAt: string;
-  performedBy?: { id: number; name: string } | null;
+  performedBy?: {
+    id: number;
+    name: string;
+    employeeProfile?: { avatarPath?: string | null } | null;
+  } | null;
 };
 
 /**
@@ -231,6 +236,50 @@ export default function TaskDetailDialog({
 
         {/* Scrollable Body */}
         <div className="overflow-y-auto p-5 space-y-5">
+          {/* Trello-style Members Strip */}
+          <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200/80 bg-white px-4 py-2.5">
+            <div className="flex items-center gap-2.5">
+              <Avatar
+                name={task.assignedTo || "?"}
+                seed={task.assignedToId ?? task.id}
+                src={task.assignedToAvatar}
+                size={32}
+                className="ring-2 ring-blue-100"
+              />
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Assigned To
+                </p>
+                <p className="text-xs font-bold text-slate-900">
+                  {task.assignedTo || "Unassigned"}
+                  {task.assignedToDesignation && (
+                    <span className="ml-1.5 font-normal text-slate-500">
+                      • {task.assignedToDesignation}
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {task.createdBy && task.createdById !== task.assignedToId && (
+              <div className="flex items-center gap-2 border-l border-slate-200 pl-4">
+                <Avatar
+                  name={task.createdBy}
+                  seed={task.createdById ?? task.id + 7}
+                  src={task.createdByAvatar}
+                  size={26}
+                  className="ring-1 ring-slate-200"
+                />
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Assigned By
+                  </p>
+                  <p className="text-xs font-semibold text-slate-700">{task.createdBy}</p>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Interactive Trello Quick-Controls Card */}
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
             {editingHeader ? (
@@ -487,14 +536,23 @@ export default function TaskDetailDialog({
                     className="rounded-xl border border-slate-100 bg-white p-3"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-slate-800">
-                        {a.performedBy?.name ?? "User"}
-                      </p>
+                      <div className="flex items-center gap-2">
+                        <Avatar
+                          name={a.performedBy?.name ?? "User"}
+                          seed={a.performedBy?.id ?? a.id}
+                          src={a.performedBy?.employeeProfile?.avatarPath}
+                          size={22}
+                          className="ring-1 ring-slate-200"
+                        />
+                        <p className="text-xs font-semibold text-slate-800">
+                          {a.performedBy?.name ?? "User"}
+                        </p>
+                      </div>
                       <p className="text-[10px] text-slate-400">
                         {formatTaskDateTime(a.occurredAt)}
                       </p>
                     </div>
-                    <p className="mt-1 whitespace-pre-wrap break-words text-xs text-slate-700">
+                    <p className="mt-1.5 pl-7.5 whitespace-pre-wrap break-words text-xs text-slate-700">
                       {a.notes || a.outcome || "—"}
                     </p>
                   </div>

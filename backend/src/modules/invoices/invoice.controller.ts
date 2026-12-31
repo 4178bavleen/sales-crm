@@ -427,3 +427,54 @@ export async function sendInvoiceWhatsAppController(
     handleError(error, res, next)
   }
 }
+
+export async function downloadCustomerReportPdfController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined
+    const rawStatus = typeof req.query.status === 'string' ? req.query.status.toUpperCase() : 'ALL'
+    const status = (
+      ['ALL', 'OPEN', 'OVERDUE', 'SETTLED'].includes(rawStatus) ? rawStatus : 'ALL'
+    ) as 'ALL' | 'OPEN' | 'OVERDUE' | 'SETTLED'
+
+    const { buffer, filename } = await invoiceService.generateCustomerReportPdf({
+      search,
+      status,
+    })
+
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    res.status(200).send(buffer)
+  } catch (error) {
+    handleError(error, res, next)
+  }
+}
+
+export async function downloadGstReportPdfController(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const currency = typeof req.query.currency === 'string' ? req.query.currency : undefined
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined
+    const rawSlab = typeof req.query.slab === 'string' ? req.query.slab.trim() : 'ALL'
+    const parsedSlab = rawSlab && rawSlab.toUpperCase() !== 'ALL' ? Number(rawSlab) : NaN
+    const slab: number | 'ALL' = Number.isFinite(parsedSlab) ? parsedSlab : 'ALL'
+
+    const { buffer, filename } = await invoiceService.generateGstReportPdf({
+      currency,
+      slab,
+      search,
+    })
+
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    res.status(200).send(buffer)
+  } catch (error) {
+    handleError(error, res, next)
+  }
+}

@@ -16,6 +16,8 @@ import {
   getNextInvoiceNumberController,
   getSupportedCurrenciesController,
   downloadInvoicePdfController,
+  downloadCustomerReportPdfController,
+  downloadGstReportPdfController,
   sendInvoiceEmailController,
   sendInvoiceWhatsAppController,
 } from './invoice.controller.js'
@@ -37,9 +39,11 @@ router.get('/next-number', requirePermission('invoices.view'), getNextInvoiceNum
 // Supported currencies from backend
 router.get('/currencies', requirePermission('invoices.view'), getSupportedCurrenciesController)
 
-// Payment Ledger (must be defined before /:id)
+// Payment Ledger & Customer Report PDF (must be defined before /:id)
 router.get('/payments', requirePermission('invoices.view'), listInvoicePaymentsController)
 router.delete('/payments/:paymentId', requirePermission('invoices.edit'), deleteInvoicePaymentController)
+router.get('/customer-report/pdf', requirePermission('invoices.view'), downloadCustomerReportPdfController)
+router.get('/gst-report/pdf', requirePermission('invoices.view'), downloadGstReportPdfController)
 
 // CRUD
 router.get('/', requirePermission('invoices.view'), listInvoicesController)

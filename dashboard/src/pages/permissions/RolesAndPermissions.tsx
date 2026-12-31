@@ -102,6 +102,12 @@ function getActionBadgeStyle(action: string): { bg: string; text: string; border
     case "assign":
     case "export":
       return { bg: "bg-purple-50", text: "text-purple-700", border: "border-purple-200" };
+    case "tracking":
+      return { bg: "bg-teal-50", text: "text-teal-700", border: "border-teal-200" };
+    case "monthly":
+      return { bg: "bg-cyan-50", text: "text-cyan-700", border: "border-cyan-200" };
+    case "report":
+      return { bg: "bg-violet-50", text: "text-violet-700", border: "border-violet-200" };
     case "manage":
       return { bg: "bg-indigo-50", text: "text-indigo-700", border: "border-indigo-200" };
     default:

@@ -302,6 +302,7 @@ interface InvoicePdfData {
   issueDate: Date | string
   dueDate: Date | string
   status: string
+  paymentStatus?: string
   templateEdition: string
   taxType: string
   currency: string
@@ -781,35 +782,47 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
       const wordsHeight = doc.heightOfString(wordsText, { width: 260, lineGap: 2 })
       tY += wordsHeight + 4
 
-      // Status Stamp (Enlarged & Tilted Rubber Stamp Style)
-      const rawStatus = (data.status || 'PAID').toUpperCase()
-      const stampText = rawStatus.replace(/_/g, ' ')
-      
-      let stampColor = '#1d61e7'
-      if (rawStatus === 'PAID') stampColor = '#15803d'
-      else if (rawStatus === 'DRAFT') stampColor = '#64748b'
-      else if (rawStatus === 'OVERDUE' || rawStatus === 'CANCELLED') stampColor = '#dc2626'
-      else if (rawStatus === 'PARTIALLY_PAID') stampColor = '#d97706'
-      else if (rawStatus === 'ISSUED') stampColor = '#1d61e7'
+      // Client-Facing Status Stamp (Company statuses DRAFT/PENDING/ISSUED/SENT are omitted from PDF)
+      const companyStatus = (data.status || '').trim().toUpperCase()
+      const paymentStatus = (data.paymentStatus || '').trim().toUpperCase()
+      const clientStampRaw =
+        companyStatus === 'CANCELLED'
+          ? 'CANCELLED'
+          : paymentStatus && paymentStatus !== 'UNPAID'
+          ? paymentStatus
+          : !paymentStatus && !new Set(['DRAFT', 'PENDING', 'ISSUED', 'SENT']).has(companyStatus)
+          ? companyStatus
+          : ''
 
-      const stampWidth = stampText.length > 8 ? 124 : 104
-      const stampHeight = 31
-      const stampX = 555 - stampWidth
-      const stampY = tY + 4
-      const centerX = stampX + stampWidth / 2
-      const centerY = stampY + stampHeight / 2
+      if (clientStampRaw) {
+        const stampText = clientStampRaw.replace(/_/g, ' ')
 
-      doc.save()
-      doc.rotate(-9, { origin: [centerX, centerY] })
-      doc.roundedRect(stampX, stampY, stampWidth, stampHeight, 4).lineWidth(2).strokeColor(stampColor).stroke()
-      doc.font('Helvetica-Bold').fontSize(14).fillColor(stampColor).text(stampText, stampX, stampY + 8, {
-        width: stampWidth,
-        align: 'center',
-        lineBreak: false,
-        characterSpacing: 1.5,
-      })
-      doc.restore()
-      tY += stampHeight + 8
+        let stampColor = '#1d61e7'
+        if (clientStampRaw === 'PAID') stampColor = '#15803d'
+        else if (clientStampRaw === 'OVERDUE' || clientStampRaw === 'CANCELLED') stampColor = '#dc2626'
+        else if (clientStampRaw === 'PARTIALLY_PAID') stampColor = '#d97706'
+
+        doc.font('Helvetica-Bold').fontSize(14)
+        const measuredWidth = doc.widthOfString(stampText, { characterSpacing: 1.5 })
+        const stampWidth = Math.max(104, Math.ceil(measuredWidth) + 26)
+        const stampHeight = 31
+        const stampX = 555 - stampWidth
+        const stampY = tY + 4
+        const centerX = stampX + stampWidth / 2
+        const centerY = stampY + stampHeight / 2
+
+        doc.save()
+        doc.rotate(-9, { origin: [centerX, centerY] })
+        doc.roundedRect(stampX, stampY, stampWidth, stampHeight, 4).lineWidth(2).strokeColor(stampColor).stroke()
+        doc.font('Helvetica-Bold').fontSize(14).fillColor(stampColor).text(stampText, stampX, stampY + 8, {
+          width: stampWidth,
+          align: 'center',
+          lineBreak: false,
+          characterSpacing: 1.5,
+        })
+        doc.restore()
+        tY += stampHeight + 8
+      }
 
       // ==========================================
       // 5. FOOTER: TERMS & INSTRUCTIONS AND CONTACT (Directly below Auth. Signatory & Totals)
@@ -906,6 +919,572 @@ export async function generateInvoicePdfBuffer(data: InvoicePdfData): Promise<Bu
         footerDividerY + 15,
         { width: 515, align: 'center' }
       )
+
+      doc.end()
+    } catch (err) {
+      reject(err)
+    }
+  })
+}
+
+export interface CustomerReportPdfRow {
+  companyName: string
+  contactLine?: string | null
+  currency: string
+  invoiceCount: number
+  paymentCount: number
+  totalBilled: number
+  totalPaid: number
+  totalDue: number
+  status: 'SETTLED' | 'PARTIAL' | 'DUE' | 'OVERDUE'
+}
+
+export interface CustomerReportPdfData {
+  companyName: string
+  generatedAt: string
+  filterLabel: string
+  summary: {
+    totalCollected: number
+    collectedThisMonth: number
+    totalOutstanding: number
+    overdueAmount: number
+  }
+  rows: CustomerReportPdfRow[]
+}
+
+export async function generateCustomerReportPdfBuffer(
+  data: CustomerReportPdfData
+): Promise<Buffer> {
+  const PDFDocument = await loadPdfDocumentClass()
+
+  return new Promise((resolve, reject) => {
+    try {
+      const doc = new PDFDocument({
+        size: 'A4',
+        margin: 36,
+        bufferPages: true,
+        info: {
+          Title: `Customer Report - ${data.generatedAt}`,
+          Author: data.companyName || 'Vibrantick Infotech Solutions',
+        },
+      })
+
+      const chunks: Buffer[] = []
+      doc.on('data', (chunk: Buffer) => chunks.push(chunk))
+      doc.on('end', () => resolve(Buffer.concat(chunks)))
+      doc.on('error', (err: Error) => reject(err))
+
+      const pageLeft = 36
+      const pageWidth = 523
+      const primary = '#1d61e7'
+      const dark = '#0f172a'
+      const muted = '#64748b'
+      const border = '#e2e8f0'
+      const defaultCurr = getPdfCurrency('INR')
+
+      // Header
+      doc.font('Helvetica-Bold').fontSize(16).fillColor(dark).text('Customer Report', pageLeft, 36)
+      doc.font('Helvetica').fontSize(8.5).fillColor(muted).text(
+        `${data.companyName || 'Sales CRM'}  •  ${data.filterLabel}  •  ${data.rows.length} account(s)`,
+        pageLeft,
+        56
+      )
+      doc.font('Helvetica').fontSize(8.5).fillColor(muted).text(
+        `Generated: ${data.generatedAt}`,
+        pageLeft,
+        42,
+        { width: pageWidth, align: 'right' }
+      )
+      doc.moveTo(pageLeft, 72).lineTo(pageLeft + pageWidth, 72).strokeColor(primary).lineWidth(1.5).stroke()
+
+      // 4 KPI Summary Cards
+      const kpis = [
+        { label: 'Total Collected', value: formatPdfAmount(data.summary.totalCollected, defaultCurr), color: '#047857' },
+        { label: 'This Month', value: formatPdfAmount(data.summary.collectedThisMonth, defaultCurr), color: '#1d61e7' },
+        { label: 'Pending Receivables', value: formatPdfAmount(data.summary.totalOutstanding, defaultCurr), color: '#b45309' },
+        { label: 'Overdue Balance', value: formatPdfAmount(data.summary.overdueAmount, defaultCurr), color: '#be123c' },
+      ]
+      const cardGap = 8
+      const cardW = (pageWidth - cardGap * 3) / 4
+      const cardY = 82
+      const cardH = 38
+
+      kpis.forEach((k, idx) => {
+        const cx = pageLeft + idx * (cardW + cardGap)
+        doc.roundedRect(cx, cardY, cardW, cardH, 5).fillAndStroke('#f8fafc', border)
+        doc.font('Helvetica-Bold').fontSize(7).fillColor(muted).text(k.label.toUpperCase(), cx + 8, cardY + 7, {
+          width: cardW - 16,
+          lineBreak: false,
+        })
+        doc.font('Helvetica-Bold').fontSize(10).fillColor(k.color).text(k.value, cx + 8, cardY + 19, {
+          width: cardW - 16,
+          lineBreak: false,
+        })
+      })
+
+      // Table Columns (total = 523)
+      const cols = [
+        { label: '#', x: pageLeft, w: 22, align: 'left' as const },
+        { label: 'Customer', x: pageLeft + 22, w: 155, align: 'left' as const },
+        { label: 'Inv', x: pageLeft + 177, w: 30, align: 'right' as const },
+        { label: 'Pay', x: pageLeft + 207, w: 30, align: 'right' as const },
+        { label: 'Total Billed', x: pageLeft + 237, w: 78, align: 'right' as const },
+        { label: 'Total Paid', x: pageLeft + 315, w: 78, align: 'right' as const },
+        { label: 'Balance Due', x: pageLeft + 393, w: 78, align: 'right' as const },
+        { label: 'Status', x: pageLeft + 471, w: 52, align: 'center' as const },
+      ]
+
+      const drawTableHeader = (yPos: number) => {
+        doc.rect(pageLeft, yPos, pageWidth, 22).fill('#f1f5f9')
+        doc.moveTo(pageLeft, yPos + 22).lineTo(pageLeft + pageWidth, yPos + 22).strokeColor('#cbd5e1').lineWidth(0.75).stroke()
+        cols.forEach((c) => {
+          doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#475569').text(c.label.toUpperCase(), c.x + 4, yPos + 7, {
+            width: c.w - 8,
+            align: c.align,
+            lineBreak: false,
+          })
+        })
+        return yPos + 22
+      }
+
+      let curY = drawTableHeader(cardY + cardH + 14)
+
+      if (data.rows.length === 0) {
+        doc.font('Helvetica').fontSize(9.5).fillColor(muted).text('No customer accounts match the selected filter.', pageLeft, curY + 20, {
+          width: pageWidth,
+          align: 'center',
+        })
+      } else {
+        data.rows.forEach((row, index) => {
+          const contact = row.contactLine ? row.contactLine.trim() : ''
+          const rowH = contact ? 30 : 22
+          if (curY + rowH > 785) {
+            doc.addPage()
+            curY = drawTableHeader(36)
+          }
+
+          if (index % 2 === 1) {
+            doc.rect(pageLeft, curY, pageWidth, rowH).fill('#f8fafc')
+          }
+
+          const rowCurr = getPdfCurrency(row.currency || 'INR')
+          const statusLabel =
+            row.status === 'SETTLED'
+              ? 'Settled'
+              : row.status === 'PARTIAL'
+              ? 'Partial'
+              : row.status === 'OVERDUE'
+              ? 'Overdue'
+              : 'Due'
+          const statusColor =
+            row.status === 'SETTLED'
+              ? '#047857'
+              : row.status === 'PARTIAL'
+              ? '#1d4ed8'
+              : row.status === 'OVERDUE'
+              ? '#be123c'
+              : '#b45309'
+
+          doc.font('Helvetica').fontSize(8).fillColor(muted).text(String(index + 1), cols[0].x + 4, curY + 7, {
+            width: cols[0].w - 8,
+            align: 'left',
+          })
+          doc.font('Helvetica-Bold').fontSize(8.2).fillColor(dark).text(row.companyName, cols[1].x + 4, curY + 5, {
+            width: cols[1].w - 8,
+            ellipsis: true,
+            lineBreak: false,
+          })
+          if (contact) {
+            doc.font('Helvetica').fontSize(7).fillColor(muted).text(contact, cols[1].x + 4, curY + 16, {
+              width: cols[1].w - 8,
+              ellipsis: true,
+              lineBreak: false,
+            })
+          }
+
+          doc.font('Helvetica').fontSize(8).fillColor(dark).text(String(row.invoiceCount), cols[2].x + 4, curY + 7, {
+            width: cols[2].w - 8,
+            align: 'right',
+          })
+          doc.font('Helvetica').fontSize(8).fillColor(dark).text(String(row.paymentCount), cols[3].x + 4, curY + 7, {
+            width: cols[3].w - 8,
+            align: 'right',
+          })
+          doc.font('Helvetica').fontSize(8).fillColor(dark).text(formatPdfAmount(row.totalBilled, rowCurr), cols[4].x + 4, curY + 7, {
+            width: cols[4].w - 8,
+            align: 'right',
+          })
+          doc.font('Helvetica-Bold').fontSize(8).fillColor('#047857').text(formatPdfAmount(row.totalPaid, rowCurr), cols[5].x + 4, curY + 7, {
+            width: cols[5].w - 8,
+            align: 'right',
+          })
+          doc.font('Helvetica-Bold').fontSize(8).fillColor(row.totalDue > 0 ? statusColor : '#047857').text(
+            row.totalDue <= 0 ? '-' : formatPdfAmount(row.totalDue, rowCurr),
+            cols[6].x + 4,
+            curY + 7,
+            { width: cols[6].w - 8, align: 'right' }
+          )
+          doc.font('Helvetica-Bold').fontSize(7.5).fillColor(statusColor).text(statusLabel, cols[7].x + 4, curY + 7, {
+            width: cols[7].w - 8,
+            align: 'center',
+          })
+
+          doc.moveTo(pageLeft, curY + rowH).lineTo(pageLeft + pageWidth, curY + rowH).strokeColor(border).lineWidth(0.5).stroke()
+          curY += rowH
+        })
+      }
+
+      doc.end()
+    } catch (err) {
+      reject(err)
+    }
+  })
+}
+
+export interface GstSlabSummaryPdfRow {
+  label: string
+  invoiceCount: number
+  taxableAmount: number
+  cgst: number
+  sgst: number
+  igst: number
+  totalTax: number
+  collectedTax: number
+  totalAmount: number
+}
+
+export interface GstInvoicePdfRow {
+  invoiceNumber: string
+  companyName: string
+  issueDate: string
+  taxModeLabel: string
+  slabLabel: string
+  taxableAmount: number
+  cgst: number
+  sgst: number
+  igst: number
+  totalTax: number
+  collectedTax: number
+  totalAmount: number
+}
+
+export interface GstReportPdfData {
+  companyName: string
+  generatedAt: string
+  currency: string
+  filterLabel: string
+  summary: {
+    taxableAmount: number
+    totalTax: number
+    cgst: number
+    sgst: number
+    igst: number
+    collectedTax: number
+    pendingTax: number
+    totalAmount: number
+    totalInvoiceCount: number
+  }
+  slabs: GstSlabSummaryPdfRow[]
+  invoices: GstInvoicePdfRow[]
+  invoiceTotals: {
+    taxableAmount: number
+    totalTax: number
+    collectedTax: number
+    totalAmount: number
+  }
+}
+
+function formatShortPdfDate(dateStr?: string | null): string {
+  if (!dateStr) return '-'
+  const dt = new Date(dateStr)
+  if (Number.isNaN(dt.getTime())) return String(dateStr).slice(0, 10)
+  return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+export async function generateGstReportPdfBuffer(data: GstReportPdfData): Promise<Buffer> {
+  const PDFDocument = await loadPdfDocumentClass()
+
+  return new Promise((resolve, reject) => {
+    try {
+      const doc = new PDFDocument({
+        size: 'A4',
+        margin: 36,
+        bufferPages: true,
+        info: {
+          Title: `Manage GST Report (${data.currency}) - ${data.generatedAt}`,
+          Author: data.companyName || 'Vibrantick Infotech Solutions',
+        },
+      })
+
+      const chunks: Buffer[] = []
+      doc.on('data', (chunk: Buffer) => chunks.push(chunk))
+      doc.on('end', () => resolve(Buffer.concat(chunks)))
+      doc.on('error', (err: Error) => reject(err))
+
+      const pageLeft = 36
+      const pageWidth = 523
+      const primary = '#1d61e7'
+      const dark = '#0f172a'
+      const muted = '#64748b'
+      const border = '#e2e8f0'
+      const curr = getPdfCurrency(data.currency || 'INR')
+
+      // Header
+      doc.font('Helvetica-Bold').fontSize(16).fillColor(dark).text('Manage GST Report', pageLeft, 36)
+      doc.font('Helvetica').fontSize(8.5).fillColor(muted).text(
+        `${data.companyName || 'Sales CRM'}  •  Currency: ${data.currency}  •  ${data.filterLabel}`,
+        pageLeft,
+        56
+      )
+      doc.font('Helvetica').fontSize(8.5).fillColor(muted).text(
+        `Generated: ${data.generatedAt}`,
+        pageLeft,
+        42,
+        { width: pageWidth, align: 'right' }
+      )
+      doc.moveTo(pageLeft, 72).lineTo(pageLeft + pageWidth, 72).strokeColor(primary).lineWidth(1.5).stroke()
+
+      // 4 KPI Cards
+      const kpis = [
+        { label: 'Taxable Value', value: formatPdfAmount(data.summary.taxableAmount, curr), color: '#1d61e7' },
+        { label: 'Total Billed GST', value: formatPdfAmount(data.summary.totalTax, curr), color: '#4338ca' },
+        { label: 'Collected GST', value: formatPdfAmount(data.summary.collectedTax, curr), color: '#047857' },
+        { label: 'Pending GST', value: formatPdfAmount(data.summary.pendingTax, curr), color: '#b45309' },
+      ]
+      const cardGap = 8
+      const cardW = (pageWidth - cardGap * 3) / 4
+      const cardY = 82
+      const cardH = 38
+
+      kpis.forEach((k, idx) => {
+        const cx = pageLeft + idx * (cardW + cardGap)
+        doc.roundedRect(cx, cardY, cardW, cardH, 5).fillAndStroke('#f8fafc', border)
+        doc.font('Helvetica-Bold').fontSize(7).fillColor(muted).text(k.label.toUpperCase(), cx + 8, cardY + 7, {
+          width: cardW - 16,
+          lineBreak: false,
+        })
+        doc.font('Helvetica-Bold').fontSize(10).fillColor(k.color).text(k.value, cx + 8, cardY + 19, {
+          width: cardW - 16,
+          lineBreak: false,
+        })
+      })
+
+      // SECTION 1: GST Slab Summary
+      let curY = cardY + cardH + 16
+      doc.font('Helvetica-Bold').fontSize(10).fillColor(dark).text(`GST Slab Summary (${data.currency})`, pageLeft, curY)
+      curY += 16
+
+      const slabCols = [
+        { label: 'GST Slab', x: pageLeft, w: 78, align: 'left' as const },
+        { label: 'Inv', x: pageLeft + 78, w: 26, align: 'right' as const },
+        { label: 'Taxable Value', x: pageLeft + 104, w: 70, align: 'right' as const },
+        { label: 'CGST', x: pageLeft + 174, w: 55, align: 'right' as const },
+        { label: 'SGST', x: pageLeft + 229, w: 55, align: 'right' as const },
+        { label: 'IGST', x: pageLeft + 284, w: 55, align: 'right' as const },
+        { label: 'Total GST', x: pageLeft + 339, w: 58, align: 'right' as const },
+        { label: 'Collected', x: pageLeft + 397, w: 62, align: 'right' as const },
+        { label: 'Incl. GST', x: pageLeft + 459, w: 64, align: 'right' as const },
+      ]
+
+      const drawHeaderRow = (
+        cols: Array<{ label: string; x: number; w: number; align: 'left' | 'right' | 'center' }>,
+        yPos: number
+      ) => {
+        doc.rect(pageLeft, yPos, pageWidth, 20).fill('#f1f5f9')
+        doc.moveTo(pageLeft, yPos + 20).lineTo(pageLeft + pageWidth, yPos + 20).strokeColor('#cbd5e1').lineWidth(0.75).stroke()
+        cols.forEach((c) => {
+          doc.font('Helvetica-Bold').fontSize(7).fillColor('#475569').text(c.label.toUpperCase(), c.x + 3, yPos + 6.5, {
+            width: c.w - 6,
+            align: c.align,
+            lineBreak: false,
+          })
+        })
+        return yPos + 20
+      }
+
+      curY = drawHeaderRow(slabCols, curY)
+
+      data.slabs.forEach((s, idx) => {
+        if (curY + 20 > 785) {
+          doc.addPage()
+          curY = drawHeaderRow(slabCols, 36)
+        }
+        if (idx % 2 === 1) {
+          doc.rect(pageLeft, curY, pageWidth, 20).fill('#f8fafc')
+        }
+        const vals = [
+          s.label,
+          String(s.invoiceCount),
+          formatPdfAmount(s.taxableAmount, curr),
+          formatPdfAmount(s.cgst, curr),
+          formatPdfAmount(s.sgst, curr),
+          formatPdfAmount(s.igst, curr),
+          formatPdfAmount(s.totalTax, curr),
+          formatPdfAmount(s.collectedTax, curr),
+          formatPdfAmount(s.totalAmount, curr),
+        ]
+        slabCols.forEach((c, cIdx) => {
+          const font = cIdx === 0 || cIdx === 6 || cIdx === 8 ? 'Helvetica-Bold' : 'Helvetica'
+          const color = cIdx === 7 ? '#047857' : cIdx === 0 ? primary : dark
+          doc.font(font).fontSize(7.5).fillColor(color).text(vals[cIdx], c.x + 3, curY + 6.5, {
+            width: c.w - 6,
+            align: c.align,
+            lineBreak: false,
+          })
+        })
+        doc.moveTo(pageLeft, curY + 20).lineTo(pageLeft + pageWidth, curY + 20).strokeColor(border).lineWidth(0.5).stroke()
+        curY += 20
+      })
+
+      // Slab Total Row
+      if (curY + 22 > 785) {
+        doc.addPage()
+        curY = 36
+      }
+      doc.rect(pageLeft, curY, pageWidth, 22).fill('#f1f5f9')
+      const slabTotals = [
+        'Total',
+        String(data.summary.totalInvoiceCount),
+        formatPdfAmount(data.summary.taxableAmount, curr),
+        formatPdfAmount(data.summary.cgst, curr),
+        formatPdfAmount(data.summary.sgst, curr),
+        formatPdfAmount(data.summary.igst, curr),
+        formatPdfAmount(data.summary.totalTax, curr),
+        formatPdfAmount(data.summary.collectedTax, curr),
+        formatPdfAmount(data.summary.totalAmount, curr),
+      ]
+      slabCols.forEach((c, cIdx) => {
+        doc.font('Helvetica-Bold').fontSize(7.5).fillColor(cIdx === 7 ? '#047857' : dark).text(slabTotals[cIdx], c.x + 3, curY + 7, {
+          width: c.w - 6,
+          align: c.align,
+          lineBreak: false,
+        })
+      })
+      curY += 34
+
+      // SECTION 2: Invoice-Wise GST
+      if (curY + 60 > 785) {
+        doc.addPage()
+        curY = 36
+      }
+      doc.font('Helvetica-Bold').fontSize(10).fillColor(dark).text(
+        `Invoice-Wise GST (${data.invoices.length} invoice${data.invoices.length !== 1 ? 's' : ''})`,
+        pageLeft,
+        curY
+      )
+      curY += 16
+
+      const invCols = [
+        { label: 'Invoice & Date', x: pageLeft, w: 105, align: 'left' as const },
+        { label: 'Client', x: pageLeft + 105, w: 128, align: 'left' as const },
+        { label: 'Slab & Mode', x: pageLeft + 233, w: 66, align: 'left' as const },
+        { label: 'Taxable Value', x: pageLeft + 299, w: 68, align: 'right' as const },
+        { label: 'GST Tax', x: pageLeft + 367, w: 52, align: 'right' as const },
+        { label: 'Collected', x: pageLeft + 419, w: 52, align: 'right' as const },
+        { label: 'Total', x: pageLeft + 471, w: 52, align: 'right' as const },
+      ]
+
+      curY = drawHeaderRow(invCols, curY)
+
+      if (data.invoices.length === 0) {
+        doc.font('Helvetica').fontSize(9).fillColor(muted).text('No invoices match the selected GST filter.', pageLeft, curY + 18, {
+          width: pageWidth,
+          align: 'center',
+        })
+      } else {
+        data.invoices.forEach((inv, idx) => {
+          const rowH = 26
+          if (curY + rowH > 785) {
+            doc.addPage()
+            curY = drawHeaderRow(invCols, 36)
+          }
+          if (idx % 2 === 1) {
+            doc.rect(pageLeft, curY, pageWidth, rowH).fill('#f8fafc')
+          }
+
+          doc.font('Helvetica-Bold').fontSize(7.8).fillColor(primary).text(inv.invoiceNumber, invCols[0].x + 3, curY + 4.5, {
+            width: invCols[0].w - 6,
+            ellipsis: true,
+            lineBreak: false,
+          })
+          doc.font('Helvetica').fontSize(6.8).fillColor(muted).text(formatShortPdfDate(inv.issueDate), invCols[0].x + 3, curY + 14.5, {
+            width: invCols[0].w - 6,
+            lineBreak: false,
+          })
+
+          doc.font('Helvetica-Bold').fontSize(7.8).fillColor(dark).text(inv.companyName, invCols[1].x + 3, curY + 9, {
+            width: invCols[1].w - 6,
+            ellipsis: true,
+            lineBreak: false,
+          })
+
+          doc.font('Helvetica-Bold').fontSize(7.3).fillColor(dark).text(inv.slabLabel || '-', invCols[2].x + 3, curY + 4.5, {
+            width: invCols[2].w - 6,
+            ellipsis: true,
+            lineBreak: false,
+          })
+          doc.font('Helvetica').fontSize(6.6).fillColor(muted).text(inv.taxModeLabel, invCols[2].x + 3, curY + 14.5, {
+            width: invCols[2].w - 6,
+            ellipsis: true,
+            lineBreak: false,
+          })
+
+          doc.font('Helvetica').fontSize(7.5).fillColor(dark).text(formatPdfAmount(inv.taxableAmount, curr), invCols[3].x + 3, curY + 9, {
+            width: invCols[3].w - 6,
+            align: 'right',
+            lineBreak: false,
+          })
+          doc.font('Helvetica-Bold').fontSize(7.5).fillColor(dark).text(formatPdfAmount(inv.totalTax, curr), invCols[4].x + 3, curY + 9, {
+            width: invCols[4].w - 6,
+            align: 'right',
+            lineBreak: false,
+          })
+          doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#047857').text(
+            inv.collectedTax > 0 ? formatPdfAmount(inv.collectedTax, curr) : '-',
+            invCols[5].x + 3,
+            curY + 9,
+            { width: invCols[5].w - 6, align: 'right', lineBreak: false }
+          )
+          doc.font('Helvetica-Bold').fontSize(7.5).fillColor(dark).text(formatPdfAmount(inv.totalAmount, curr), invCols[6].x + 3, curY + 9, {
+            width: invCols[6].w - 6,
+            align: 'right',
+            lineBreak: false,
+          })
+
+          doc.moveTo(pageLeft, curY + rowH).lineTo(pageLeft + pageWidth, curY + rowH).strokeColor(border).lineWidth(0.5).stroke()
+          curY += rowH
+        })
+
+        if (curY + 22 > 785) {
+          doc.addPage()
+          curY = 36
+        }
+        doc.rect(pageLeft, curY, pageWidth, 22).fill('#f1f5f9')
+        doc.font('Helvetica-Bold').fontSize(7.5).fillColor(dark).text(`Total (${data.invoices.length})`, invCols[0].x + 3, curY + 7, {
+          width: invCols[0].w - 6,
+          lineBreak: false,
+        })
+        doc.font('Helvetica-Bold').fontSize(7.5).fillColor(dark).text(formatPdfAmount(data.invoiceTotals.taxableAmount, curr), invCols[3].x + 3, curY + 7, {
+          width: invCols[3].w - 6,
+          align: 'right',
+          lineBreak: false,
+        })
+        doc.font('Helvetica-Bold').fontSize(7.5).fillColor(dark).text(formatPdfAmount(data.invoiceTotals.totalTax, curr), invCols[4].x + 3, curY + 7, {
+          width: invCols[4].w - 6,
+          align: 'right',
+          lineBreak: false,
+        })
+        doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#047857').text(formatPdfAmount(data.invoiceTotals.collectedTax, curr), invCols[5].x + 3, curY + 7, {
+          width: invCols[5].w - 6,
+          align: 'right',
+          lineBreak: false,
+        })
+        doc.font('Helvetica-Bold').fontSize(7.5).fillColor(dark).text(formatPdfAmount(data.invoiceTotals.totalAmount, curr), invCols[6].x + 3, curY + 7, {
+          width: invCols[6].w - 6,
+          align: 'right',
+          lineBreak: false,
+        })
+      }
 
       doc.end()
     } catch (err) {

@@ -55,9 +55,7 @@ export default function PaymentReportPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Payment Report</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Collection trends, payment method share, receivables aging &amp; client breakdown.
-          </p>
+        
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

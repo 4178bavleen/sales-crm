@@ -5,6 +5,7 @@ import {
   Contact,
   UserRound,
   CheckSquare,
+  TrendingUp,
   CalendarClock,
   CalendarDays,
   CalendarCheck2,
@@ -17,6 +18,7 @@ import {
   Calendar,
   PartyPopper,
   GitFork,
+  GitBranch,
   Target,
   BarChart3,
   FileText,
@@ -56,6 +58,7 @@ interface NavItem {
   adminOnly?: boolean;
   hideForAdmin?: boolean;
   permission?: string | string[];
+  subGroup?: string;
 }
 
 interface NavSection {
@@ -82,6 +85,13 @@ const navSections: NavSection[] = [
       },
       { name: "Messages", path: "/messages", icon: MessageSquare, permission: "messages.view" },
       { name: "Tasks", path: "/tasks", icon: CheckSquare, permission: "tasks.view" },
+      {
+        name: "Tasks Progress",
+        path: "/tasks/progress",
+        icon: TrendingUp,
+        aliases: ["/tasks-progress", "/task-progress"],
+        permission: "tasks.viewAll",
+      },
     ],
   },
   {
@@ -108,7 +118,7 @@ const navSections: NavSection[] = [
         permission: "products_services.view",
       },
       { name: "Sales Targets", path: "/targets", icon: Target, permission: "targets.view" },
-      { name: "Reports", path: "/reports", icon: BarChart3, permission: "reports.view" },
+      { name: "Sales Reports", path: "/reports", icon: BarChart3, permission: "reports.view" },
     ],
   },
   {
@@ -140,21 +150,13 @@ const navSections: NavSection[] = [
         name: "Payments",
         path: "/payments",
         icon: Wallet,
-        aliases: ["/payment-ledger"],
         permission: "invoices.view",
       },
       {
-        name: "Payment Report",
-        path: "/payment-report",
-        icon: BarChart3,
-        aliases: ["/payments/report"],
-        permission: "invoices.view",
-      },
-      {
-        name: "GST Slab",
-        path: "/gst-slabs",
+        name: "Manage GST",
+        path: "/manage-gst",
         icon: Percent,
-        aliases: ["/gst-slab", "/finance/gst-slabs"],
+        aliases: ["/gst-slabs", "/gst-slab", "/finance/gst-slabs"],
         permission: "invoices.view",
       },
       {
@@ -171,6 +173,38 @@ const navSections: NavSection[] = [
         aliases: ["/expense", "/expense-management"],
         permission: "expenses.view",
       },
+      {
+        name: "Invoice Report",
+        path: "/invoice-report",
+        icon: BarChart3,
+        aliases: ["/invoices/report"],
+        permission: "invoices.view",
+        subGroup: "Reports",
+      },
+      {
+        name: "Payment Report",
+        path: "/payment-report",
+        icon: BarChart3,
+        aliases: ["/payments/report"],
+        permission: "invoices.view",
+        subGroup: "Reports",
+      },
+      {
+        name: "Customer Report",
+        path: "/customer-report",
+        icon: GitBranch,
+        aliases: ["/customer-ledger", "/payments/customer-ledger", "/customer-ledgers", "/payments/customer-report"],
+        permission: "invoices.view",
+        subGroup: "Reports",
+      },
+      {
+        name: "Payment Ledger Report",
+        path: "/payment-ledger-report",
+        icon: ScrollText,
+        aliases: ["/payment-ledger", "/payments/ledger", "/ledger-report", "/payments/ledger-report", "/ledger"],
+        permission: "invoices.view",
+        subGroup: "Reports",
+      },
     ],
   },
   {
@@ -185,6 +219,9 @@ const navSections: NavSection[] = [
         permission: [
           "attendance.view",
           "attendance.viewAll",
+          "attendance.tracking",
+          "attendance.monthly",
+          "attendance.report",
           "attendance.manage",
           "attendance.create",
           "attendance.edit",
@@ -319,7 +356,8 @@ export default function Sidebar({
           if (!query) return true;
           return (
             item.name.toLowerCase().includes(query) ||
-            section.title.toLowerCase().includes(query)
+            section.title.toLowerCase().includes(query) ||
+            (item.subGroup && item.subGroup.toLowerCase().includes(query))
           );
         }),
       }))
@@ -559,89 +597,146 @@ export default function Sidebar({
                       </button>
                     ))}
 
-              {!isCollapsed && (
-                <div className="space-y-1">
-                  {section.items.map((item) => {
-                    const { name, path, icon: Icon, aliases } = item;
-                    const aliasActive =
-                      !!aliases &&
-                      aliases.some(
-                        (a) =>
-                          location.pathname === a ||
-                          location.pathname.startsWith(a + "/")
-                      );
+              {!isCollapsed && (() => {
+                const renderNavItem = (item: NavItem) => {
+                  const { name, path, icon: Icon, aliases } = item;
+                  const aliasActive =
+                    !!aliases &&
+                    aliases.some(
+                      (a) =>
+                        location.pathname === a ||
+                        location.pathname.startsWith(a + "/")
+                    );
 
-                    const itemUnreadCount =
-                      name === "Notifications"
-                        ? unreadCount
-                        : name === "Messages"
-                        ? unreadMessagesCount
-                        : 0;
+                  const itemUnreadCount =
+                    name === "Notifications"
+                      ? unreadCount
+                      : name === "Messages"
+                      ? unreadMessagesCount
+                      : 0;
 
-                    return (
-                      <NavLink
-                        key={path}
-                        to={path}
-                        end={
-                          path === "/" ||
-                          path === "/payments" ||
-                          path === "/offer-letters" ||
-                          path === "/salary-slips"
-                        }
-                        onClick={onMobileClose}
-                        title={isMini ? name : undefined}
-                        className={({ isActive }) => {
-                          const active = isActive || aliasActive;
-                          return `group relative flex items-center ${
-                            isMini ? "justify-center px-2 py-2.5" : "gap-3 px-3.5 py-2.5"
-                          } rounded-xl text-[13.5px] transition-all duration-150 ${
-                            active
-                              ? "bg-gradient-to-r from-[#2678ff] via-[#1b5fe6] to-[#1142b5] text-white font-semibold shadow-[0_10px_24px_-6px_rgba(37,117,252,0.7)] ring-1 ring-inset ring-white/20"
-                              : "text-slate-200/90 font-medium hover:bg-white/[0.08] hover:text-white"
-                          }`;
-                        }}
-                      >
-                        {({ isActive }) => {
-                          const active = isActive || aliasActive;
-                          return (
-                            <>
-                              <Icon
-                                size={18}
-                                strokeWidth={active ? 2.1 : 1.8}
-                                className={`shrink-0 transition-colors ${
-                                  active
-                                    ? "text-white"
-                                    : "text-slate-300/80 group-hover:text-white"
+                  return (
+                    <NavLink
+                      key={path}
+                      to={path}
+                      end={
+                        path === "/" ||
+                        path === "/tasks" ||
+                        path === "/payments" ||
+                        path === "/offer-letters" ||
+                        path === "/salary-slips"
+                      }
+                      onClick={onMobileClose}
+                      title={isMini ? name : undefined}
+                      className={({ isActive }) => {
+                        const active = isActive || aliasActive;
+                        return `group relative flex items-center ${
+                          isMini ? "justify-center px-2 py-2.5" : "gap-3 px-3.5 py-2.5"
+                        } rounded-xl text-[13.5px] transition-all duration-150 ${
+                          active
+                            ? "bg-gradient-to-r from-[#2678ff] via-[#1b5fe6] to-[#1142b5] text-white font-semibold shadow-[0_10px_24px_-6px_rgba(37,117,252,0.7)] ring-1 ring-inset ring-white/20"
+                            : "text-slate-200/90 font-medium hover:bg-white/[0.08] hover:text-white"
+                        }`;
+                      }}
+                    >
+                      {({ isActive }) => {
+                        const active = isActive || aliasActive;
+                        return (
+                          <>
+                            <Icon
+                              size={18}
+                              strokeWidth={active ? 2.1 : 1.8}
+                              className={`shrink-0 transition-colors ${
+                                active
+                                  ? "text-white"
+                                  : "text-slate-300/80 group-hover:text-white"
+                              }`}
+                            />
+
+                            {!isMini && <span className="truncate">{name}</span>}
+
+                            {!isMini && itemUnreadCount > 0 && (
+                              <span
+                                className={`ml-auto rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none text-white ${
+                                  name === "Notifications" ? "bg-rose-500" : "bg-[#2575fc]"
+                                }`}
+                              >
+                                {itemUnreadCount > 99 ? "99+" : itemUnreadCount}
+                              </span>
+                            )}
+
+                            {isMini && itemUnreadCount > 0 && (
+                              <span
+                                className={`absolute right-2 top-2 h-2 w-2 rounded-full ring-2 ring-[#07163b] ${
+                                  name === "Notifications" ? "bg-rose-500" : "bg-sky-400"
                                 }`}
                               />
+                            )}
+                          </>
+                        );
+                      }}
+                    </NavLink>
+                  );
+                };
 
-                              {!isMini && <span className="truncate">{name}</span>}
+                const primaryItems = section.items.filter((i) => !i.subGroup);
+                const subGroupOrder: string[] = [];
+                const subGroups = new Map<string, NavItem[]>();
+                for (const item of section.items) {
+                  if (!item.subGroup) continue;
+                  if (!subGroups.has(item.subGroup)) {
+                    subGroupOrder.push(item.subGroup);
+                    subGroups.set(item.subGroup, []);
+                  }
+                  subGroups.get(item.subGroup)!.push(item);
+                }
 
-                              {!isMini && itemUnreadCount > 0 && (
-                                <span
-                                  className={`ml-auto rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none text-white ${
-                                    name === "Notifications" ? "bg-rose-500" : "bg-[#2575fc]"
-                                  }`}
-                                >
-                                  {itemUnreadCount > 99 ? "99+" : itemUnreadCount}
-                                </span>
-                              )}
+                return (
+                  <div className="space-y-1">
+                    {primaryItems.map(renderNavItem)}
 
-                              {isMini && itemUnreadCount > 0 && (
-                                <span
-                                  className={`absolute right-2 top-2 h-2 w-2 rounded-full ring-2 ring-[#07163b] ${
-                                    name === "Notifications" ? "bg-rose-500" : "bg-sky-400"
-                                  }`}
-                                />
-                              )}
-                            </>
-                          );
-                        }}
-                      </NavLink>
-                    );
-                  })}
-                </div>
-              )}
+                    {subGroupOrder.map((groupTitle) => {
+                      const groupItems = subGroups.get(groupTitle) ?? [];
+                      const groupKey = `${section.key}:${groupTitle.toLowerCase()}`;
+                      const isGroupCollapsed =
+                        !isMini && !isFiltering && !!collapsedSections[groupKey];
+
+                      if (isMini) {
+                        return groupItems.map(renderNavItem);
+                      }
+
+                      return (
+                        <div key={groupKey} className="pt-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleSection(groupKey)}
+                            aria-expanded={!isGroupCollapsed}
+                            className="group mb-1 flex w-full items-center justify-between px-3.5 py-1 text-left cursor-pointer"
+                          >
+                            <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400/80 transition-colors group-hover:text-slate-200">
+                              {groupTitle}
+                            </span>
+                            {!isFiltering && (
+                              <ChevronDown
+                                size={12}
+                                className={`text-slate-400 transition-transform duration-150 ${
+                                  isGroupCollapsed ? "-rotate-90" : "rotate-0"
+                                }`}
+                              />
+                            )}
+                          </button>
+
+                          {!isGroupCollapsed && (
+                            <div className="ml-2 space-y-1 border-l border-white/10 pl-2">
+                              {groupItems.map(renderNavItem)}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
             </div>
           );
         })}

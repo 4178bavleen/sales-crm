@@ -42,9 +42,12 @@ export type Task = {
   /** Resolved from Task.assignedToId -> User.name. */
   assignedTo: string;
   assignedToId?: number;
+  assignedToAvatar?: string | null;
+  assignedToDesignation?: string | null;
   /** Resolved from Task.createdById -> User.name. */
   createdBy: string;
   createdById?: number;
+  createdByAvatar?: string | null;
   /** Task.dueAt (ISO date). Required in the schema. */
   dueAt: string;
   priority: Priority;
@@ -54,6 +57,7 @@ export type Task = {
   completedAt: string;
   /** Resolved from Task.completedById -> User.name. Only when COMPLETED. */
   completedBy: string;
+  completedByAvatar?: string | null;
   /** Task.completionNote — only set when status = COMPLETED. */
   completionNote: string;
   /**

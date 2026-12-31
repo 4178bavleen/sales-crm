@@ -45,9 +45,16 @@ function parseCoords(latVal?: string | number | null, lngVal?: string | number |
   return null;
 }
 
-export default function AttendanceTrackingView() {
+type AttendanceTrackingViewProps = {
+  canViewAll?: boolean;
+};
+
+export default function AttendanceTrackingView({
+  canViewAll = true,
+}: AttendanceTrackingViewProps) {
   const [date, setDate] = useState(todayInputValue());
   const [search, setSearch] = useState("");
+  const [departmentId, setDepartmentId] = useState<number | undefined>(undefined);
   const [workMode, setWorkMode] = useState<AttendanceWorkMode | "">("");
   const [sessionState, setSessionState] = useState<AttendanceSessionState | "">("");
 
@@ -65,6 +72,7 @@ export default function AttendanceTrackingView() {
       try {
         const res = await fetchAttendanceTracking({
           date,
+          departmentId,
           search: search.trim() || undefined,
           workMode: workMode || undefined,
           sessionState: sessionState || undefined,
@@ -79,13 +87,14 @@ export default function AttendanceTrackingView() {
         setRefreshing(false);
       }
     },
-    [date, search, workMode, sessionState],
+    [date, departmentId, search, workMode, sessionState],
   );
 
   useEffect(() => {
     let cancelled = false;
     fetchAttendanceTracking({
       date,
+      departmentId,
       search: search.trim() || undefined,
       workMode: workMode || undefined,
       sessionState: sessionState || undefined,
@@ -112,7 +121,7 @@ export default function AttendanceTrackingView() {
       cancelled = true;
       window.removeEventListener(ATTENDANCE_PUNCH_UPDATED_EVENT, handleSync);
     };
-  }, [date, search, workMode, sessionState, loadTracking]);
+  }, [date, departmentId, search, workMode, sessionState, loadTracking]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -123,6 +132,8 @@ export default function AttendanceTrackingView() {
 
   const summary = data?.summary;
   const items = data?.items ?? [];
+  const departments = data?.departments ?? [];
+  const hasFilters = Boolean(search.trim() || departmentId || workMode || sessionState);
 
   return (
     <div className="space-y-5">
@@ -171,28 +182,79 @@ export default function AttendanceTrackingView() {
               value={date}
               onChange={(e) => e.target.value && setDate(e.target.value)}
               className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 outline-none focus:border-[#1d61e7]"
+              aria-label="Tracking date"
             />
 
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search employee..."
-                className="h-9 w-52 rounded-xl border border-slate-200 bg-slate-50/50 pl-8 pr-3 text-xs text-slate-800 outline-none focus:border-[#1d61e7] focus:bg-white"
-              />
-            </div>
+            {canViewAll && (
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search employee..."
+                  className="h-9 w-52 rounded-xl border border-slate-200 bg-slate-50/50 pl-8 pr-3 text-xs text-slate-800 outline-none focus:border-[#1d61e7] focus:bg-white"
+                />
+              </div>
+            )}
+
+            {canViewAll && departments.length > 0 && (
+              <select
+                value={departmentId ?? ""}
+                onChange={(e) =>
+                  setDepartmentId(e.target.value ? Number(e.target.value) : undefined)
+                }
+                className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 outline-none focus:border-[#1d61e7]"
+                aria-label="Filter by department"
+              >
+                <option value="">All Departments</option>
+                {departments.map((dept) => (
+                  <option key={dept.id} value={dept.id}>
+                    {dept.name}
+                  </option>
+                ))}
+              </select>
+            )}
 
             <select
               value={workMode}
               onChange={(e) => setWorkMode(e.target.value as AttendanceWorkMode | "")}
               className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 outline-none focus:border-[#1d61e7]"
+              aria-label="Filter by work mode"
             >
               <option value="">All Modes</option>
               <option value="OFFICE">Office</option>
               <option value="WFH">Work From Home</option>
+              <option value="FIELD_VISIT">Field Visit</option>
             </select>
+
+            <select
+              value={sessionState}
+              onChange={(e) => setSessionState(e.target.value as AttendanceSessionState | "")}
+              className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 outline-none focus:border-[#1d61e7]"
+              aria-label="Filter by session state"
+            >
+              <option value="">All States</option>
+              <option value="WORKING">Working</option>
+              <option value="ON_BREAK">On Break</option>
+              <option value="CHECKED_OUT">Checked Out</option>
+              <option value="NOT_CHECKED_IN">Not Checked In</option>
+            </select>
+
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setDepartmentId(undefined);
+                  setWorkMode("");
+                  setSessionState("");
+                }}
+                className="h-9 rounded-xl border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                Reset
+              </button>
+            )}
           </div>
 
           <button

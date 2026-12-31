@@ -14,14 +14,17 @@ import DataTable, { type DataTableColumn } from "../../components/ui/DataTable";
 import StatCard from "../../components/ui/StatCard";
 import {
   ATTENDANCE_STATUSES,
+  ATTENDANCE_WORK_MODES,
   type AttendanceDepartmentOption,
   type AttendanceEmployeeOption,
   type AttendanceFilters,
   type AttendanceRecord,
   type AttendanceStatus,
   type AttendanceSummary,
+  type AttendanceWorkMode,
 } from "../../types/attendance";
 import {
+  WORK_MODE_LABELS,
   attendanceStatusLabel,
   attendanceStatusStyles,
   exportAttendanceCsv,
@@ -50,9 +53,14 @@ const initialFilters: AttendanceFilters = {
 type AttendanceReportProps = {
   employees: AttendanceEmployeeOption[];
   departments: AttendanceDepartmentOption[];
+  canViewAll?: boolean;
 };
 
-export default function AttendanceReport({ employees, departments }: AttendanceReportProps) {
+export default function AttendanceReport({
+  employees,
+  departments,
+  canViewAll = true,
+}: AttendanceReportProps) {
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [summary, setSummary] = useState<AttendanceSummary>(EMPTY_SUMMARY);
   const [pagination, setPagination] = useState({
@@ -262,65 +270,69 @@ export default function AttendanceReport({ employees, departments }: AttendanceR
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 items-end">
-          <div className="lg:col-span-3">
-            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
-              Search Employee
-            </label>
-            <div className="relative">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="search"
-                value={filters.search ?? ""}
-                onChange={(event) => changeFilter("search", event.target.value)}
-                placeholder="Name or email..."
-                className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
-              />
-            </div>
-          </div>
+          {canViewAll && (
+            <>
+              <div className="lg:col-span-3">
+                <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+                  Search Employee
+                </label>
+                <div className="relative">
+                  <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="search"
+                    value={filters.search ?? ""}
+                    onChange={(event) => changeFilter("search", event.target.value)}
+                    placeholder="Name or email..."
+                    className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
+                  />
+                </div>
+              </div>
 
-          <div className="lg:col-span-2">
-            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
-              Employee
-            </label>
-            <select
-              value={filters.userId ?? ""}
-              onChange={(event) =>
-                changeFilter("userId", event.target.value ? Number(event.target.value) : undefined)
-              }
-              className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
-            >
-              <option value="">All employees</option>
-              {employees.map((employee) => (
-                <option key={employee.id} value={employee.id}>
-                  {employee.name}
-                </option>
-              ))}
-            </select>
-          </div>
+              <div className="lg:col-span-2">
+                <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+                  Employee
+                </label>
+                <select
+                  value={filters.userId ?? ""}
+                  onChange={(event) =>
+                    changeFilter("userId", event.target.value ? Number(event.target.value) : undefined)
+                  }
+                  className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
+                >
+                  <option value="">All employees</option>
+                  {employees.map((employee) => (
+                    <option key={employee.id} value={employee.id}>
+                      {employee.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          {departments.length > 0 && (
-            <div className="lg:col-span-2">
-              <label className="mb-1 block text-[11px] font-semibold text-slate-500">
-                Department
-              </label>
-              <select
-                value={filters.departmentId ?? ""}
-                onChange={(event) =>
-                  changeFilter(
-                    "departmentId",
-                    event.target.value ? Number(event.target.value) : undefined,
-                  )
-                }
-                className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
-              >
-                <option value="">All departments</option>
-                {departments.map((department) => (
-                  <option key={department.id} value={department.id}>
-                    {department.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+              {departments.length > 0 && (
+                <div className="lg:col-span-2">
+                  <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+                    Department
+                  </label>
+                  <select
+                    value={filters.departmentId ?? ""}
+                    onChange={(event) =>
+                      changeFilter(
+                        "departmentId",
+                        event.target.value ? Number(event.target.value) : undefined,
+                      )
+                    }
+                    className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
+                  >
+                    <option value="">All departments</option>
+                    {departments.map((department) => (
+                      <option key={department.id} value={department.id}>
+                        {department.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </>
           )}
 
           <div className="lg:col-span-2">
@@ -338,6 +350,29 @@ export default function AttendanceReport({ employees, departments }: AttendanceR
               {ATTENDANCE_STATUSES.map((status) => (
                 <option key={status} value={status}>
                   {attendanceStatusLabel(status)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-2">
+            <label className="mb-1 block text-[11px] font-semibold text-slate-500">
+              Work Mode
+            </label>
+            <select
+              value={filters.workMode ?? ""}
+              onChange={(event) =>
+                changeFilter(
+                  "workMode",
+                  (event.target.value || undefined) as AttendanceWorkMode | undefined,
+                )
+              }
+              className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 outline-none transition focus:border-[#1d61e7] focus:ring-2 focus:ring-blue-100 sm:text-sm"
+            >
+              <option value="">All modes</option>
+              {ATTENDANCE_WORK_MODES.map((mode) => (
+                <option key={mode} value={mode}>
+                  {WORK_MODE_LABELS[mode]}
                 </option>
               ))}
             </select>

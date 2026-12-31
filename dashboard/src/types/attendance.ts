@@ -103,6 +103,7 @@ export type AttendanceFilters = {
   userId?: number;
   departmentId?: number;
   status?: AttendanceStatus;
+  workMode?: AttendanceWorkMode;
   date?: string;
   from?: string;
   to?: string;
@@ -171,6 +172,7 @@ export type SelfTodayResponse = {
 
 export type AttendanceTrackingFilters = {
   date?: string;
+  userId?: number;
   departmentId?: number;
   workMode?: AttendanceWorkMode;
   sessionState?: AttendanceSessionState;

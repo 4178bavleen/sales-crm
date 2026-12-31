@@ -56,3 +56,14 @@
 - **Reason**: Verified in installed Antigravity customization docs (`agy-customizations/docs/rules.md`) that `AGENTS.md` is automatically discovered from CWD up to `.git` root and always active within the 24 KB per-file rule cap.
 - **Alternatives Considered**: Duplicating rules into `GEMINI.md` or `.agents/rules/*.md`.
 - **Consequences**: `AGENTS.md` must stay concise (well below 24,000 bytes) and free of frontmatter; detailed knowledge lives in `.ai/`.
+
+---
+
+## DEC-006: Separate Invoice Company Workflow Status (`Invoice.status`) from Payment Status (`Invoice.paymentStatus`)
+
+- **Date**: 2026-12-31
+- **Context / Problem**: A single `Invoice.status` column (`DRAFT`, `PENDING`, `ISSUED`, `SENT`, `PAID`, `PARTIALLY_PAID`, `OVERDUE`, `CANCELLED`) mixed internal workflow state with financial settlement state—recording payments overwrote `ISSUED`/`SENT`, and internal statuses like `DRAFT`/`PENDING`/`ISSUED`/`SENT` were stamped onto client-facing invoices and PDFs.
+- **Decision Made**: Added `enum InvoicePaymentStatus` (`UNPAID`, `PARTIALLY_PAID`, `PAID`, `OVERDUE`) and `Invoice.paymentStatus` (`backend/prisma/migrations/20261231140000_separate_invoice_payment_status/migration.sql`) while retaining legacy values in PostgreSQL `InvoiceStatus` for non-destructive migration and normalizing rows to company workflow statuses (`DRAFT`, `ISSUED`, `SENT`, `CANCELLED`). Updated `backend/src/modules/invoices/` and `dashboard/src/` so payments/due dates drive `paymentStatus`, email/WhatsApp dispatch updates `status`, and client-facing invoice views/PDFs only stamp `PAID`, `PARTIALLY PAID`, `OVERDUE`, or `CANCELLED`.
+- **Reason**: Preserves delivery/workflow visibility independently of payment collection and prevents internal statuses from leaking onto client-facing invoice documents.
+- **Alternatives Considered**: Dropping legacy values from PostgreSQL `enum InvoiceStatus`, or hiding statuses purely in the UI without a separate `paymentStatus` column (which would still lose `SENT`/`ISSUED` state upon payment).
+- **Consequences**: Backend `invoice.service.ts` normalizes legacy status inputs via `normalizeCompanyInvoiceStatus()` and resolves `OVERDUE` dynamically on read (`resolveInvoicePaymentStatus()`) without requiring a background cron to mark unpaid past-due invoices.

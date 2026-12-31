@@ -73,6 +73,7 @@ export const ENDPOINTS = {
   tasks: {
     list: "/tasks",
     options: "/tasks/options",
+    progress: "/tasks/progress",
     followUpStats: "/tasks/follow-up-stats",
     byId: (id: number) => `/tasks/${id}`,
     create: "/tasks",
@@ -252,6 +253,8 @@ export const ENDPOINTS = {
   invoices: {
     list: "/invoices",
     paymentsLedger: "/invoices/payments",
+    customerReportPdf: "/invoices/customer-report/pdf",
+    gstReportPdf: "/invoices/gst-report/pdf",
     deletePayment: (paymentId: number) => `/invoices/payments/${paymentId}`,
     currencies: "/invoices/currencies",
     settings: "/invoices/settings",

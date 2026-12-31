@@ -211,6 +211,13 @@ function canViewAllAttendance(viewer?: AttendanceViewer): boolean {
   ].some((code) => permissions.includes(code))
 }
 
+function canViewLiveTracking(viewer?: AttendanceViewer): boolean {
+  if (!viewer) return true
+  if (viewer.role?.toUpperCase() === 'ADMIN') return true
+  const permissions = viewer.permissions ?? []
+  return ['attendance.tracking', 'attendance.manage'].some((code) => permissions.includes(code))
+}
+
 function buildWhere(
   input: ListAttendanceInput,
   viewer?: AttendanceViewer,
@@ -228,6 +235,7 @@ function buildWhere(
 
   if (input.userId) where.userId = input.userId
   if (input.status) where.status = input.status
+  if (input.workMode) where.workMode = input.workMode
 
   const search = input.search?.trim()
   const userFilter: Prisma.UserWhereInput = {}
@@ -286,6 +294,9 @@ export async function ensureAttendancePermissions() {
     const definitions = [
       ['attendance.view', 'View own attendance record'],
       ['attendance.viewAll', 'View attendance records of all employees'],
+      ['attendance.tracking', 'View live team attendance tracking'],
+      ['attendance.monthly', 'View monthly attendance matrix'],
+      ['attendance.report', 'View and export attendance reports'],
       ['attendance.create', 'Create attendance records'],
       ['attendance.edit', 'Edit attendance records'],
       ['attendance.delete', 'Delete attendance records'],
@@ -1003,10 +1014,11 @@ export async function getLiveAttendanceTracking(
   query: AttendanceTrackingQueryInput,
   viewer?: AttendanceViewer,
 ) {
-  if (!canViewAllAttendance(viewer)) {
+  if (!canViewLiveTracking(viewer)) {
     throw new AttendanceServiceError('You do not have permission to view live team tracking', 403)
   }
 
+  const canViewAll = canViewAllAttendance(viewer)
   const dateStr = query.date ?? new Date().toISOString().slice(0, 10)
   const date = toDate(dateStr)
   const nowInstant = new Date()
@@ -1017,6 +1029,10 @@ export async function getLiveAttendanceTracking(
       where: {
         deletedAt: null,
         isActive: true,
+        ...(viewer && !canViewAll ? { id: viewer.id } : {}),
+        ...(query.userId && (!viewer || canViewAll || query.userId === viewer.id)
+          ? { id: query.userId }
+          : {}),
         ...(query.departmentId
           ? { employeeProfile: { is: { departmentId: query.departmentId } } }
           : {}),
@@ -1040,7 +1056,10 @@ export async function getLiveAttendanceTracking(
       },
     }),
     prisma.attendance.findMany({
-      where: { date },
+      where: {
+        date,
+        ...(viewer && !canViewAll ? { userId: viewer.id } : {}),
+      },
       select: attendanceSelect,
     }),
     prisma.hrDepartment.findMany({

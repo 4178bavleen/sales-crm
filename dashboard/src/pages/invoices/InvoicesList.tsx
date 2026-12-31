@@ -23,7 +23,13 @@ import StatCard from '../../components/ui/StatCard';
 import { TablePagination } from '../../components/ui/DataTable';
 import InvoiceFormDialog from '../../components/ui/InvoiceFormDialog';
 import { fetchInvoices, deleteInvoice, downloadInvoicePdf, fetchInvoiceSettings, formatInvoiceAmount } from '../../lib/invoices';
-import type { Invoice, InvoiceStatus, InvoiceSummaryStats, InvoiceSetting } from '../../types/invoice';
+import type {
+  Invoice,
+  InvoicePaymentStatus,
+  InvoiceStatus,
+  InvoiceSummaryStats,
+  InvoiceSetting,
+} from '../../types/invoice';
 
 export default function InvoicesList() {
   const navigate = useNavigate();
@@ -37,6 +43,7 @@ export default function InvoicesList() {
     totalPaid: 0,
     totalOutstanding: 0,
     statusCounts: {},
+    paymentStatusCounts: {},
   });
 
   const [page, setPage] = useState(1);
@@ -45,6 +52,7 @@ export default function InvoicesList() {
 
   const [searchInput, setSearchInput] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
+  const [selectedPaymentStatus, setSelectedPaymentStatus] = useState<string>('ALL');
 
   // Delete modal state
   const [deleteTarget, setDeleteTarget] = useState<Invoice | null>(null);
@@ -64,6 +72,10 @@ export default function InvoicesList() {
         limit: pageSize,
         search: searchInput.trim() || undefined,
         status: selectedStatus !== 'ALL' ? (selectedStatus as InvoiceStatus) : undefined,
+        paymentStatus:
+          selectedPaymentStatus !== 'ALL'
+            ? (selectedPaymentStatus as InvoicePaymentStatus)
+            : undefined,
       });
 
       setInvoices(res.invoices);
@@ -76,7 +88,7 @@ export default function InvoicesList() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, searchInput, selectedStatus]);
+  }, [page, pageSize, searchInput, selectedStatus, selectedPaymentStatus]);
 
   useEffect(() => {
     loadData();
@@ -108,26 +120,8 @@ export default function InvoicesList() {
     }
   };
 
-  const getStatusBadge = (status: InvoiceStatus) => {
+  const getCompanyStatusBadge = (status: InvoiceStatus) => {
     switch (status) {
-      case 'PAID':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Paid
-          </span>
-        );
-      case 'PENDING':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-            <Clock className="w-3 h-3 text-amber-600" /> Pending
-          </span>
-        );
-      case 'PARTIALLY_PAID':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-            <Clock className="w-3 h-3 text-blue-600" /> Partially Paid
-          </span>
-        );
       case 'ISSUED':
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
@@ -138,12 +132,6 @@ export default function InvoicesList() {
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200">
             <Send className="w-3 h-3 text-purple-600" /> Sent
-          </span>
-        );
-      case 'OVERDUE':
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-            <AlertCircle className="w-3 h-3 text-rose-600" /> Overdue
           </span>
         );
       case 'CANCELLED':
@@ -160,8 +148,46 @@ export default function InvoicesList() {
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-50 text-slate-500 border border-slate-200">
-            �?"
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-50 text-slate-600 border border-slate-200">
+            {status.replace(/_/g, ' ')}
+          </span>
+        );
+    }
+  };
+
+  const getPaymentStatusBadge = (inv: Invoice) => {
+    if (inv.status === 'CANCELLED') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-50 text-slate-400 border border-slate-200">
+          Void
+        </span>
+      );
+    }
+    const pStatus = inv.paymentStatus || 'UNPAID';
+    switch (pStatus) {
+      case 'PAID':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+            <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Paid
+          </span>
+        );
+      case 'PARTIALLY_PAID':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+            <Clock className="w-3 h-3 text-blue-600" /> Partially Paid
+          </span>
+        );
+      case 'OVERDUE':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+            <AlertCircle className="w-3 h-3 text-rose-600" /> Overdue
+          </span>
+        );
+      case 'UNPAID':
+      default:
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+            <Clock className="w-3 h-3 text-amber-600" /> Unpaid
           </span>
         );
     }
@@ -271,39 +297,73 @@ export default function InvoicesList() {
           </div>
         </div>
 
-        {/* Status Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-          {[
-            { id: 'ALL', label: 'All Invoices' },
-            { id: 'PENDING', label: 'Pending' },
-            { id: 'PAID', label: 'Paid' },
-            { id: 'DRAFT', label: 'Draft' },
-            { id: 'ISSUED', label: 'Issued' },
-            { id: 'SENT', label: 'Sent' },
-            { id: 'PARTIALLY_PAID', label: 'Partially Paid' },
-            { id: 'OVERDUE', label: 'Overdue' },
-            { id: 'CANCELLED', label: 'Cancelled' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => {
-                setSelectedStatus(tab.id);
-                setPage(1);
-              }}
-              className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition ${
-                selectedStatus === tab.id
-                  ? 'bg-[#1d61e7] text-white shadow-sm'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {tab.label}
-              {summary.statusCounts[tab.id] ? (
-                <span className="ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] bg-white/20">
-                  {summary.statusCounts[tab.id]}
-                </span>
-              ) : null}
-            </button>
-          ))}
+        {/* Company Status & Payment Status Pills */}
+        <div className="space-y-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-1 shrink-0">
+              Company:
+            </span>
+            {[
+              { id: 'ALL', label: 'All' },
+              { id: 'DRAFT', label: 'Draft' },
+              { id: 'ISSUED', label: 'Issued' },
+              { id: 'SENT', label: 'Sent' },
+              { id: 'CANCELLED', label: 'Cancelled' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => {
+                  setSelectedStatus(tab.id);
+                  setPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition ${
+                  selectedStatus === tab.id
+                    ? 'bg-[#1d61e7] text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {tab.label}
+                {summary.statusCounts[tab.id] ? (
+                  <span className="ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] bg-white/20">
+                    {summary.statusCounts[tab.id]}
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-1 shrink-0">
+              Payment:
+            </span>
+            {[
+              { id: 'ALL', label: 'All Payments' },
+              { id: 'UNPAID', label: 'Unpaid' },
+              { id: 'PARTIALLY_PAID', label: 'Partially Paid' },
+              { id: 'PAID', label: 'Paid' },
+              { id: 'OVERDUE', label: 'Overdue' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => {
+                  setSelectedPaymentStatus(tab.id);
+                  setPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-lg font-medium whitespace-nowrap transition ${
+                  selectedPaymentStatus === tab.id
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {tab.label}
+                {summary.paymentStatusCounts?.[tab.id] ? (
+                  <span className="ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] bg-white/20">
+                    {summary.paymentStatusCounts[tab.id]}
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -325,21 +385,22 @@ export default function InvoicesList() {
                 <th className="py-3 px-4">Issue / Due Date</th>
                 <th className="py-3 px-4 text-right">Grand Total</th>
                 <th className="py-3 px-4 text-right">Balance Due</th>
-                <th className="py-3 px-4 text-center">Status</th>
+                <th className="py-3 px-4 text-center">Company Status</th>
+                <th className="py-3 px-4 text-center">Payment Status</th>
                 <th className="py-3 px-4 text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading && invoices.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={8} className="py-12 text-center text-slate-400">
                     <RotateCw className="w-6 h-6 animate-spin mx-auto mb-2 text-[#1d61e7]" />
                     Loading invoices...
                   </td>
                 </tr>
               ) : invoices.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={8} className="py-12 text-center text-slate-400">
                     <FileText className="w-10 h-10 mx-auto mb-3 text-slate-300" />
                     <p className="font-medium text-slate-600">No invoices found</p>
                     <p className="text-xs text-slate-400 mt-1">
@@ -396,7 +457,8 @@ export default function InvoicesList() {
                       )}
                     </td>
 
-                    <td className="py-3.5 px-4 text-center">{getStatusBadge(inv.status)}</td>
+                    <td className="py-3.5 px-4 text-center">{getCompanyStatusBadge(inv.status)}</td>
+                    <td className="py-3.5 px-4 text-center">{getPaymentStatusBadge(inv)}</td>
 
                     <td className="py-3.5 px-4">
                       <div className="flex items-center justify-center gap-1.5">

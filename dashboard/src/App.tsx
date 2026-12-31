@@ -11,6 +11,7 @@ import Customers from "./pages/customers/Customers";
 import Deals from "./pages/deals/Deals";
 import ProductsServices from "./pages/products-services/ProductsServices";
 import Tasks from "./pages/tasks/Tasks";
+import TasksProgress from "./pages/tasks/TasksProgress";
 import FollowUps from "./pages/follow-ups/FollowUps";
 import DailyCalls from "./pages/daily-calls/DailyCalls";
 import Meetings from "./pages/meetings/Meetings";
@@ -38,11 +39,14 @@ import Proposals from "./pages/proposals/Proposals";
 import Settings from "./pages/settings/Settings";
 import Expenses from "./pages/expenses/Expenses";
 import InvoicesList from "./pages/invoices/InvoicesList";
+import InvoiceReportPage from "./pages/invoices/InvoiceReportPage";
 import InvoiceForm from "./pages/invoices/InvoiceForm";
 import InvoiceView from "./pages/invoices/InvoiceView";
 import InvoiceSettings from "./pages/invoices/InvoiceSettings";
 import Payments from "./pages/payments/Payments";
 import PaymentReportPage from "./pages/payments/PaymentReportPage";
+import PaymentLedgerPage from "./pages/payments/PaymentLedgerPage";
+import CustomerLedgerPage from "./pages/payments/CustomerLedgerPage";
 import GstSlabPage from "./pages/payments/GstSlabPage";
 import FacebookOAuthCallback from "./pages/settings/FacebookOAuthCallback";
 import Login from "./pages/login/Login";
@@ -128,6 +132,9 @@ function AppShell() {
             <Route path="/follow-ups" element={<ProtectedRoute permission="follow_ups.view"><FollowUps /></ProtectedRoute>} />
             <Route path="/daily-calls" element={<ProtectedRoute permission="daily_calls.view"><DailyCalls /></ProtectedRoute>} />
             <Route path="/tasks" element={<ProtectedRoute permission="tasks.view"><Tasks /></ProtectedRoute>} />
+            <Route path="/tasks/progress" element={<ProtectedRoute permission="tasks.viewAll"><TasksProgress /></ProtectedRoute>} />
+            <Route path="/tasks-progress" element={<ProtectedRoute permission="tasks.viewAll"><TasksProgress /></ProtectedRoute>} />
+            <Route path="/task-progress" element={<ProtectedRoute permission="tasks.viewAll"><TasksProgress /></ProtectedRoute>} />
             <Route path="/meetings" element={<ProtectedRoute permission="meetings.view"><Meetings /></ProtectedRoute>} />
             <Route path="/targets" element={<ProtectedRoute permission="targets.view"><Targets /></ProtectedRoute>} />
             <Route path="/reports" element={<ProtectedRoute permission="reports.view"><Reports /></ProtectedRoute>} />
@@ -149,9 +156,9 @@ function AppShell() {
             <Route path="/users/new" element={<ProtectedRoute adminOnly><EmployeeDetails /></ProtectedRoute>} />
             <Route path="/users/:id" element={<EmployeeDetails />} />
             <Route path="/user-management" element={<ProtectedRoute permission="users.view"><Employees /></ProtectedRoute>} />
-            <Route path="/attendance" element={<ProtectedRoute permission={["attendance.view", "attendance.viewAll", "attendance.manage", "attendance.create", "attendance.edit", "attendance.delete"]}><Attendance /></ProtectedRoute>} />
-            <Route path="/employee-attendance" element={<ProtectedRoute permission={["attendance.view", "attendance.viewAll", "attendance.manage", "attendance.create", "attendance.edit", "attendance.delete"]}><Attendance /></ProtectedRoute>} />
-            <Route path="/attendance-management" element={<ProtectedRoute permission={["attendance.view", "attendance.viewAll", "attendance.manage", "attendance.create", "attendance.edit", "attendance.delete"]}><Attendance /></ProtectedRoute>} />
+            <Route path="/attendance" element={<ProtectedRoute permission={["attendance.view", "attendance.viewAll", "attendance.tracking", "attendance.monthly", "attendance.report", "attendance.manage", "attendance.create", "attendance.edit", "attendance.delete"]}><Attendance /></ProtectedRoute>} />
+            <Route path="/employee-attendance" element={<ProtectedRoute permission={["attendance.view", "attendance.viewAll", "attendance.tracking", "attendance.monthly", "attendance.report", "attendance.manage", "attendance.create", "attendance.edit", "attendance.delete"]}><Attendance /></ProtectedRoute>} />
+            <Route path="/attendance-management" element={<ProtectedRoute permission={["attendance.view", "attendance.viewAll", "attendance.tracking", "attendance.monthly", "attendance.report", "attendance.manage", "attendance.create", "attendance.edit", "attendance.delete"]}><Attendance /></ProtectedRoute>} />
             <Route path="/leaves" element={<ProtectedRoute permission="leave.view"><Leaves /></ProtectedRoute>} />
             <Route path="/leave-management" element={<ProtectedRoute permission="leave.view"><Leaves /></ProtectedRoute>} />
             <Route path="/my-leaves" element={<ProtectedRoute permission="leave.view"><Leaves /></ProtectedRoute>} />
@@ -179,14 +186,27 @@ function AppShell() {
             <Route path="/expense-management" element={<ProtectedRoute permission="expenses.view"><Expenses /></ProtectedRoute>} />
             <Route path="/invoices" element={<ProtectedRoute permission="invoices.view"><InvoicesList /></ProtectedRoute>} />
             <Route path="/invoice" element={<ProtectedRoute permission="invoices.view"><InvoicesList /></ProtectedRoute>} />
+            <Route path="/invoice-report" element={<ProtectedRoute permission="invoices.view"><InvoiceReportPage /></ProtectedRoute>} />
+            <Route path="/invoices/report" element={<ProtectedRoute permission="invoices.view"><InvoiceReportPage /></ProtectedRoute>} />
             <Route path="/invoices/new" element={<ProtectedRoute permission={["invoices.create", "invoices.edit"]}><InvoiceForm /></ProtectedRoute>} />
             <Route path="/invoices/settings" element={<ProtectedRoute adminOnly permission="invoices.settings"><InvoiceSettings /></ProtectedRoute>} />
             <Route path="/invoices/:id" element={<ProtectedRoute permission="invoices.view"><InvoiceView /></ProtectedRoute>} />
             <Route path="/invoices/:id/edit" element={<ProtectedRoute permission="invoices.edit"><InvoiceForm /></ProtectedRoute>} />
             <Route path="/payments" element={<ProtectedRoute permission="invoices.view"><Payments /></ProtectedRoute>} />
-            <Route path="/payment-ledger" element={<ProtectedRoute permission="invoices.view"><Payments /></ProtectedRoute>} />
+            <Route path="/payment-ledger-report" element={<ProtectedRoute permission="invoices.view"><PaymentLedgerPage /></ProtectedRoute>} />
+            <Route path="/payment-ledger" element={<ProtectedRoute permission="invoices.view"><PaymentLedgerPage /></ProtectedRoute>} />
+            <Route path="/payments/ledger" element={<ProtectedRoute permission="invoices.view"><PaymentLedgerPage /></ProtectedRoute>} />
+            <Route path="/customer-report" element={<ProtectedRoute permission="invoices.view"><CustomerLedgerPage /></ProtectedRoute>} />
+            <Route path="/payments/customer-report" element={<ProtectedRoute permission="invoices.view"><CustomerLedgerPage /></ProtectedRoute>} />
+            <Route path="/customer-ledger" element={<ProtectedRoute permission="invoices.view"><CustomerLedgerPage /></ProtectedRoute>} />
+            <Route path="/payments/customer-ledger" element={<ProtectedRoute permission="invoices.view"><CustomerLedgerPage /></ProtectedRoute>} />
+            <Route path="/customer-ledgers" element={<ProtectedRoute permission="invoices.view"><CustomerLedgerPage /></ProtectedRoute>} />
             <Route path="/payment-report" element={<ProtectedRoute permission="invoices.view"><PaymentReportPage /></ProtectedRoute>} />
             <Route path="/payments/report" element={<ProtectedRoute permission="invoices.view"><PaymentReportPage /></ProtectedRoute>} />
+            <Route path="/ledger-report" element={<ProtectedRoute permission="invoices.view"><PaymentLedgerPage /></ProtectedRoute>} />
+            <Route path="/payments/ledger-report" element={<ProtectedRoute permission="invoices.view"><PaymentLedgerPage /></ProtectedRoute>} />
+            <Route path="/ledger" element={<ProtectedRoute permission="invoices.view"><PaymentLedgerPage /></ProtectedRoute>} />
+            <Route path="/manage-gst" element={<ProtectedRoute permission="invoices.view"><GstSlabPage /></ProtectedRoute>} />
             <Route path="/gst-slabs" element={<ProtectedRoute permission="invoices.view"><GstSlabPage /></ProtectedRoute>} />
             <Route path="/gst-slab" element={<ProtectedRoute permission="invoices.view"><GstSlabPage /></ProtectedRoute>} />
             <Route path="/settings/facebook/callback" element={<ProtectedRoute adminOnly><FacebookOAuthCallback /></ProtectedRoute>} />

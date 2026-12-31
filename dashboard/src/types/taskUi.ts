@@ -50,6 +50,8 @@ export type TaskColumn = DataTableColumn<Task>;
 export type TaskAssigneeOption = {
   id: number;
   name: string;
+  avatarPath?: string | null;
+  designationTitle?: string | null;
 };
 
 export type TaskQuickPatch = {
@@ -96,6 +98,7 @@ export type TaskBoardProps = {
   onCardClick: (task: Task) => void;
   onMoveTask: (taskId: number, targetStatus: TaskStatus) => void;
   onQuickCreate: (input: TaskQuickCreateInput) => Promise<void>;
+  onQuickReassign?: (taskId: number, assignedToId: number) => Promise<void>;
   onToggleComplete: (task: Task) => void;
   onEditTask: (task: Task) => void;
   onAddUpdate: (task: Task) => void;

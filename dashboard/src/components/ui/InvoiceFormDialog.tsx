@@ -32,6 +32,7 @@ import {
   formatBillingAddress,
   cleanAddress,
   resolveOrderNotice,
+  getClientInvoiceStamp,
 } from '../../lib/invoices';
 import { fetchCustomers } from '../../lib/customers';
 import { fetchProductServices } from '../../lib/products-services';
@@ -39,6 +40,7 @@ import type {
   InvoiceTemplateEdition,
   InvoiceTaxType,
   InvoiceStatus,
+  InvoicePaymentStatus,
   InvoiceBillingType,
   CreateInvoicePayload,
   InvoiceSetting,
@@ -275,6 +277,7 @@ export default function InvoiceFormDialog({
     return d.toISOString().slice(0, 10);
   });
   const [status, setStatus] = useState<InvoiceStatus | ''>('');
+  const [paymentStatus, setPaymentStatus] = useState<InvoicePaymentStatus>('UNPAID');
   const [billingType, setBillingType] = useState<InvoiceBillingType>('ONE_TIME');
   const [generateDaysBefore, setGenerateDaysBefore] = useState<number>(5);
   const [recurrenceEndDate, setRecurrenceEndDate] = useState('');
@@ -410,6 +413,7 @@ export default function InvoiceFormDialog({
           setIssueDate(new Date(inv.issueDate).toISOString().slice(0, 10));
           setDueDate(new Date(inv.dueDate).toISOString().slice(0, 10));
           setStatus(inv.status);
+          setPaymentStatus(inv.paymentStatus || 'UNPAID');
           setBillingType((inv.billingType as InvoiceBillingType) || 'ONE_TIME');
           setGenerateDaysBefore(Number(inv.generateDaysBefore ?? 5));
           setRecurrenceEndDate(inv.recurrenceEndDate ? inv.recurrenceEndDate.slice(0, 10) : '');
@@ -418,7 +422,7 @@ export default function InvoiceFormDialog({
           if (inv.currency) {
             setCurrency(inv.currency);
           }
-          const hasPayments = (inv.payments && inv.payments.length > 0) || Number(inv.amountPaid || 0) > 0;
+          const hasPayments = Boolean(inv.payments && inv.payments.length > 0);
           setHasRecordedPayments(hasPayments);
           setTotalDiscount(Number(inv.totalDiscount || 0));
           const isLegacyDefaultNote =
@@ -451,6 +455,7 @@ export default function InvoiceFormDialog({
         } else {
           // CREATE MODE: Reset line items to blank un-prefilled state
           setStatus('');
+          setPaymentStatus('UNPAID');
           setItems([
             {
               itemName: '',
@@ -649,6 +654,7 @@ export default function InvoiceFormDialog({
         issueDate,
         dueDate,
         ...(status ? { status } : {}),
+        ...(!hasRecordedPayments && paymentStatus ? { paymentStatus } : {}),
         billingType,
         recurrenceEnabled: billingType === 'MONTHLY',
         generateDaysBefore: billingType === 'MONTHLY' ? Math.max(0, Math.min(60, Number(generateDaysBefore) || 0)) : null,
@@ -1037,16 +1043,20 @@ export default function InvoiceFormDialog({
                           </div>
                         </div>
 
-                        {/* Stamped Badge */}
-                        <div className="pt-1 flex justify-start sm:justify-end">
-                          <div className={`inline-block border-2 rounded px-3 py-0.5 font-extrabold tracking-widest text-xs transform -rotate-6 uppercase shadow-sm ${
-                            status === 'PAID'
-                              ? 'border-emerald-700 text-emerald-800 bg-emerald-50/50'
-                              : 'border-slate-700 text-slate-800 bg-slate-50'
-                          }`}>
-                            {status || 'DRAFT'}
-                          </div>
-                        </div>
+                        {/* Client-Facing Stamped Badge (internal company statuses stay hidden) */}
+                        {(() => {
+                          const clientStamp = getClientInvoiceStamp(status, paymentStatus);
+                          if (!clientStamp) return null;
+                          return (
+                            <div className="pt-1 flex justify-start sm:justify-end">
+                              <div
+                                className={`inline-block border-2 rounded px-3 py-0.5 font-extrabold tracking-widest text-xs transform -rotate-6 uppercase shadow-sm ${clientStamp.className}`}
+                              >
+                                {clientStamp.label}
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
 
@@ -1267,23 +1277,56 @@ export default function InvoiceFormDialog({
                     />
                   </div>
 
-                  {/* Status */}
+                  {/* Company Status (Internal) */}
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      {isEdit ? 'Status' : 'Status (Optional)'}
+                      Company Status (Internal)
                     </label>
                     <select
                       value={status}
                       onChange={(e) => setStatus(e.target.value as InvoiceStatus | '')}
                       className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] font-semibold"
                     >
-                      <option value="">{isEdit ? 'No status' : 'Default (Draft)'}</option>
-                      <option value="PENDING">Pending</option>
-                      <option value="PAID">Paid</option>
-                      {isEdit && status && !['', 'PENDING', 'PAID'].includes(status) && (
-                        <option value={status}>{status.replace(/_/g, ' ')}</option>
-                      )}
+                      <option value="">{isEdit ? 'Keep current' : 'Default (Draft)'}</option>
+                      <option value="DRAFT">Draft</option>
+                      <option value="ISSUED">Issued</option>
+                      <option value="SENT">Sent</option>
+                      <option value="CANCELLED">Cancelled</option>
                     </select>
+                    <p className="mt-1 text-[10px] text-slate-400">
+                      Internal workflow only — Draft, Issued &amp; Sent stay hidden on client invoice.
+                    </p>
+                  </div>
+
+                  {/* Payment Status (Client Stamp) */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-semibold text-slate-700">
+                        Payment Status (Client Stamp)
+                      </label>
+                      {hasRecordedPayments && (
+                        <span className="text-[10px] text-amber-600 font-semibold">Auto from payments</span>
+                      )}
+                    </div>
+                    <select
+                      value={paymentStatus || 'UNPAID'}
+                      onChange={(e) => setPaymentStatus(e.target.value as InvoicePaymentStatus)}
+                      disabled={hasRecordedPayments}
+                      title={
+                        hasRecordedPayments
+                          ? 'Payment status is automatically managed by recorded payments.'
+                          : 'Controls the payment stamp on the client invoice & PDF.'
+                      }
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1d61e7] font-semibold text-slate-900 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
+                    >
+                      <option value="UNPAID">Unpaid (No Stamp)</option>
+                      <option value="PARTIALLY_PAID">Partially Paid</option>
+                      <option value="PAID">Paid</option>
+                      <option value="OVERDUE">Overdue</option>
+                    </select>
+                    <p className="mt-1 text-[10px] text-slate-400">
+                      Stamps on the client invoice &amp; PDF (unless Cancelled).
+                    </p>
                   </div>
 
                   {/* GST Mode */}
